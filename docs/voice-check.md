@@ -135,8 +135,10 @@ follows whatever the pace.
   seconds.
 - Between sentences, the gap from one finishing to the next starting was 0.2 to 1.3 s without
   prefetching and under 10 ms with it, at 1x and 2x. Silence within Kokoro's audio is not counted.
-- A jump made while a sentence is being made waits for it to be finished: speech then started 1.07 to
-  1.24 s after it was asked for. Accepted, as synthesis cannot be interrupted.
+- A jump made while a sentence is being made waits for it to be finished: about 1.1 s measured, longer
+  for long sentences. Accepted, as synthesis cannot be interrupted.
+- The first sentence of a new paragraph is not prefetched: it starts after the 0.5 s pause between
+  paragraphs plus the time to make it. This is most noticeable in dialogue, with its short paragraphs.
 - Peak memory was about 2 to 2.4 GB.
 
 ### To check by ear and hand

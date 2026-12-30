@@ -39,6 +39,7 @@ The app has failed, even if every feature works, if:
 - Developed on an Apple M3 with 16 GB memory, macOS 26, Xcode installed.
 - Works fully offline. No account, telemetry or network use.
 - Speech uses voices supplied by macOS. No Ollama and no bundled speech model.
+- Since changed: optional Kokoro voices were added, see [the integration plan](../../kokoro-integration-plan.md).
 
 ## Approaches
 
@@ -101,6 +102,7 @@ For speech, Ollama was considered and dropped: it is built for text models, and 
 - Silent reading and listening each remember their own speed **(proposed, accepted)**. The speed control adjusts whichever mode is active. Listening speed is shown as a multiplier, 0.5x to 2x, default 1x **(call)**, because voices do not follow an exact words-per-minute figure.
 - The voice picker lists installed natural English voices, including enhanced and premium ones downloaded from Apple, with novelty voices (Bubbles, Zarvox and similar) left out **(proposed, accepted)**. Default is the best-quality installed voice, preferring the system's own English accent **(call)**. If the saved voice has been removed, fall back to the default **(call)**.
 - A short line in settings says better voices can be downloaded in macOS System Settings **(call)**.
+- Since changed: Kokoro voices are listed too, see [the integration plan](../../kokoro-integration-plan.md).
 - Changing voice or listening speed while playing restarts the current sentence **(call)**.
 - If speech fails to start, playback pauses and says so rather than running on silently **(call)**.
 

@@ -56,6 +56,7 @@ final class KokoroSpeechEngine: SpeechEngine {
     private var watchdog: Task<Void, Never>?
     private var idle: Task<Void, Never>?
 
+    // `volume` and `audioEngine` are not used by the app, only to measure the engine while muted.
     var volume: Float = 1 {
         didSet { audio?.player.volume = volume }
     }
@@ -138,7 +139,7 @@ final class KokoroSpeechEngine: SpeechEngine {
         early = nil
     }
 
-    /// Leaves speech made early, which the next paragraph may still want.
+    /// Leaves speech made early, as `speak` begins by stopping and then takes it.
     func stop() {
         guard currentID != nil else { return }
         forget()

@@ -33,8 +33,12 @@ fail() {
     exit 1
 }
 
+# With a slash at the end, a link to a folder is not seen to be a link.
+while [[ "$folder" == ?*/ ]]; do folder="${folder%/}"; done
+
 # The list of files to fetch is split at tabs and line ends.
 case "$folder" in
+    /) fail "KOKORO_DIR must not be /" ;;
     *$'\t'* | *$'\n'*) fail "KOKORO_DIR must not contain tabs or line ends." ;;
     /*) ;;
     *) fail "KOKORO_DIR must be an absolute path, not $folder" ;;
