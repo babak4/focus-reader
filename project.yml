@@ -1,0 +1,24 @@
+name: FocusReader
+options:
+  deploymentTarget:
+    macOS: "26.0"
+packages:
+  ReaderCore:
+    path: ReaderCore
+targets:
+  FocusReader:
+    type: application
+    platform: macOS
+    sources: [App]
+    dependencies:
+      - package: ReaderCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.focusreader.app
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: 1
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_APP_SANDBOX: NO
