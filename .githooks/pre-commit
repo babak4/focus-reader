@@ -9,7 +9,7 @@ unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PA
 # Git apps may start hooks without Homebrew on the path.
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
-checked=('*.swift' project.yml ReaderCore/Package.resolved .swift-format .githooks/pre-commit)
+checked=('*.swift' project.yml ReaderCore/Package.resolved .swift-format Makefile .githooks/pre-commit)
 
 [[ -n "$(git diff --cached --name-only --no-renames -- $checked)" ]] || exit 0
 
@@ -23,6 +23,8 @@ fi
 
 # Git points these at this repository, which would misdirect SwiftPM's own git calls.
 unset $(git rev-parse --local-env-vars)
+# Nothing inherited from a parent make or the environment may narrow a check or turn it into a dry run.
+unset MAKEFLAGS GNUMAKEFLAGS MFLAGS MAKELEVEL MAKEOVERRIDES MAKEFILES FILTER
 
 step() {
     local name="$1" log
@@ -31,17 +33,14 @@ step() {
     log="$("$@" 2>&1)" || { print -u2 -- "$log"; print -u2 "pre-commit: $name failed"; exit 1; }
 }
 
-step "lint" swift format lint --strict --recursive \
-    App ReaderCore/Sources ReaderCore/Tests ReaderCore/Package.swift
+step "lint" make -f Makefile lint
 # A dependency change makes the build rewrite the pins, which the commit must then include.
 pins() { [[ ! -f ReaderCore/Package.resolved ]] || cat ReaderCore/Package.resolved; }
 before="$(pins)"
-step "unit tests" swift test --package-path ReaderCore
+step "unit tests" make -f Makefile test
 if [[ "$(pins)" != "$before" ]]; then
     print -u2 "pre-commit: the unit tests step rewrote ReaderCore/Package.resolved."
     print -u2 "Stage that file, include it in this commit and commit again."
     exit 1
 fi
-step "project" xcodegen generate --quiet
-step "app build" xcodebuild -project FocusReader.xcodeproj -scheme FocusReader \
-    -configuration Debug -derivedDataPath build -quiet build
+step "app build" make -f Makefile debug
