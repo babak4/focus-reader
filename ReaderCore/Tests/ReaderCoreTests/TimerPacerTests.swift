@@ -37,10 +37,14 @@ private func close(_ times: [TimeInterval], to expected: [TimeInterval]) -> Bool
         #expect(close(Rig().durations("Plain comma, end."), to: [0.3, 0.42, 0.6]))
     }
 
-    @Test func semicolonsAndColonsLingerAndClosingMarksAreLookedPast() {
-        let times = Rig().durations("a; b: c,” d,’ e,) f;] g:\" h \"i\" j.")
+    @Test func semicolonsLingerAndClosingMarksAreLookedPast() {
+        let times = Rig().durations("a; b,\" c,” d,’ e,) f;] g h \"i\" j.")
 
-        #expect(close(times, to: [0.42, 0.42, 0.42, 0.42, 0.42, 0.42, 0.42, 0.3, 0.3, 0.6]))
+        #expect(close(times, to: [0.42, 0.42, 0.42, 0.42, 0.42, 0.42, 0.3, 0.3, 0.3, 0.6]))
+    }
+
+    @Test func aColonGetsANormalBeat() {
+        #expect(close(Rig().durations("Note: this: \"that:\" end."), to: [0.3, 0.3, 0.3, 0.6]))
     }
 
     @Test func anAbbreviationGetsANormalBeat() {

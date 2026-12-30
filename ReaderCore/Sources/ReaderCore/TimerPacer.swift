@@ -53,6 +53,6 @@ public final class TimerPacer: Pacer {
         }
         let text = (paragraph.text as NSString).substring(with: paragraph.words[word].range)
         let last = text.last { !closingMarks.contains($0) }
-        return last == "," || last == ";" || last == ":" ? plain * 1.4 : plain
+        return last == "," || last == ";" ? plain * 1.4 : plain
     }
 }

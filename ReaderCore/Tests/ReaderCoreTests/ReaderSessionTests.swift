@@ -10,10 +10,13 @@ import Testing
     var onFailure: ((String) -> Void)?
     private(set) var starts: [(text: String, word: Int)] = []
     private(set) var running = false
+    /// When set, `start` fails with this message before it returns.
+    var failure: String?
 
     func start(_ paragraph: Paragraph, fromWord: Int) {
         starts.append((paragraph.text, fromWord))
         running = true
+        if let failure { onFailure?(failure) }
     }
 
     func stop() {
@@ -382,6 +385,19 @@ private func at(_ chapter: Int, _ paragraph: Int, _ word: Int) -> Position {
         rig.session.togglePlay()
 
         rig.voice.onFailure?("No voice.")
+
+        #expect(rig.session.state == .paused)
+        #expect(rig.session.errorMessage == "No voice.")
+        #expect(!rig.voice.running)
+        #expect(rig.clock.pending.isEmpty)
+    }
+
+    @Test func aVoiceFailingAsItStartsLeavesNothingRunning() {
+        let rig = Rig()
+        rig.voice.failure = "No voice."
+        rig.session.voiceOn = true
+
+        rig.session.togglePlay()
 
         #expect(rig.session.state == .paused)
         #expect(rig.session.errorMessage == "No voice.")
