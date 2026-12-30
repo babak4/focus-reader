@@ -153,7 +153,11 @@ extension SystemSpeechEngine: AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(
         _ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance
     ) {
-        report(utterance, isEnd: true) { engine, _ in engine.fail("Speech was interrupted.") }
+        report(utterance, isEnd: true) { engine, id in
+            // Its end has been reported, so the synthesizer is not set aside to wait for one.
+            engine.forget()
+            engine.onError?(id, "Speech was interrupted.")
+        }
     }
 
     /// Hands a report to the main actor, keeping the order of arrival.

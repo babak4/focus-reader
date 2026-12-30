@@ -95,13 +95,16 @@ public struct RecentBook: Codable, Identifiable, Sendable {
         values.read(.progress, into: &progress)
     }
 
-    /// Where the file is now, even if moved or renamed. Nil if it cannot be found.
+    /// Where the file is now, even if moved or renamed. Nil if it cannot be found, or has been
+    /// thrown away.
     public var fileURL: URL? {
         var isStale = false
         guard let url = try? URL(
             resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
             bookmarkDataIsStale: &isStale),
-            FileManager.default.fileExists(atPath: url.path)
+            FileManager.default.fileExists(atPath: url.path),
+            // The bookmark follows a file into the Trash, which each disk names for itself.
+            !url.pathComponents.contains(where: [".Trash", ".Trashes"].contains)
         else { return nil }
         return url
     }
@@ -124,20 +127,31 @@ public struct RecentBook: Codable, Identifiable, Sendable {
 
     private var stored: Settings
     private let directory: URL
+    /// The files that are there but could not be read, which are not to be written over.
+    private let unreadable: Set<String>
     /// The book last opened, to work out how far through it a place is.
     @ObservationIgnored private var reading: (id: String, navigator: Navigator)?
 
     public init(directory: URL) {
         self.directory = directory
-        let settings = Self.read(Settings.self, from: directory.appending(path: settingsFile))
-        stored = (settings ?? Settings()).clamped
+        var failed: Set<String> = []
+        func load<Value: Decodable>(_ type: Value.Type, _ name: String) -> Value? {
+            do {
+                return try Self.read(type, from: directory.appending(path: name))
+            } catch {
+                NSLog("Could not read %@: %@", name, error.localizedDescription)
+                failed.insert(name)
+                return nil
+            }
+        }
+        stored = (load(Settings.self, settingsFile) ?? Settings()).clamped
 
-        let file = directory.appending(path: recentsFile)
-        let entries = Self.read([Entry].self, from: file) ?? []
+        let entries = load([Entry].self, recentsFile) ?? []
         recents = entries.compactMap(\.book)
+        unreadable = failed
         // The next write will drop what could not be read, so a copy is kept.
         if recents.count < entries.count {
-            try? FileManager.default.copyItem(at: file, to: Self.asidePath(for: file))
+            Self.keepCopy(of: directory.appending(path: recentsFile))
         }
     }
 
@@ -185,29 +199,48 @@ public struct RecentBook: Codable, Identifiable, Sendable {
         }
     }
 
-    /// Nil if there is no file, or if it makes no sense, in which case it is moved aside.
-    private static func read<Value: Decodable>(_ type: Value.Type, from file: URL) -> Value? {
-        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+    /// Nil if there is no file, or if it makes no sense, in which case it is moved aside. Throws,
+    /// leaving the file where it is, if it cannot be read or cannot be moved.
+    private static func read<Value: Decodable>(_ type: Value.Type, from file: URL) throws -> Value? {
+        let data: Data
         do {
-            return try JSONDecoder().decode(type, from: Data(contentsOf: file))
+            data = try Data(contentsOf: file)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        }
+        do {
+            return try JSONDecoder().decode(type, from: data)
         } catch {
-            try? FileManager.default.moveItem(at: file, to: asidePath(for: file))
+            try FileManager.default.moveItem(at: file, to: asidePath(for: file))
             return nil
         }
     }
 
-    /// A name ending in `.corrupt` that no earlier file has taken.
-    private static func asidePath(for file: URL) -> URL {
-        var aside = file.appendingPathExtension("corrupt")
-        var number = 1
-        while FileManager.default.fileExists(atPath: aside.path) {
-            number += 1
-            aside = file.appendingPathExtension("\(number).corrupt")
+    /// The names ending in `.corrupt` for a file, in the order they are taken.
+    private static func asidePaths(for file: URL) -> some Sequence<URL> {
+        sequence(first: 1) { $0 + 1 }.lazy.map {
+            file.appendingPathExtension($0 == 1 ? "corrupt" : "\($0).corrupt")
         }
-        return aside
+    }
+
+    /// The first of those names that no earlier file has taken.
+    private static func asidePath(for file: URL) -> URL {
+        asidePaths(for: file).first { !FileManager.default.fileExists(atPath: $0.path) }!
+    }
+
+    /// Copies the file aside, unless there is a copy of just this already.
+    private static func keepCopy(of file: URL) {
+        let kept = asidePaths(for: file).prefix { FileManager.default.fileExists(atPath: $0.path) }
+        let isKept = kept.contains {
+            FileManager.default.contentsEqual(atPath: file.path, andPath: $0.path)
+        }
+        if !isKept {
+            try? FileManager.default.copyItem(at: file, to: asidePath(for: file))
+        }
     }
 
     private func write(_ value: some Encodable, to name: String) {
+        guard !unreadable.contains(name) else { return }
         do {
             try FileManager.default.createDirectory(
                 at: directory, withIntermediateDirectories: true)

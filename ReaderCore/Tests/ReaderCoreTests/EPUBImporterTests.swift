@@ -476,6 +476,20 @@ struct EPUBImporterTests {
         #expect(throws: ImportError.damaged) { try book.importBook() }
     }
 
+    @Test func moreTextAltogetherThanTheLimitIsDamaged() throws {
+        // Neither file is too big by itself.
+        let filler = String(repeating: "word ", count: 2_000)
+        let book = EPUBFixture(
+            documents: [Document("a.xhtml", paras(filler)), Document("b.xhtml", paras(filler))])
+
+        try withTemporaryFile(book.data()) { url in
+            _ = try importEPUB(at: url, maxTextSize: 25_000)
+            #expect(throws: ImportError.damaged) {
+                try importEPUB(at: url, maxTextSize: 15_000)
+            }
+        }
+    }
+
     @Test func absurdlyDeepNestingIsDamaged() {
         let deep = String(repeating: "<div>", count: 600) + "Words."
         let book = EPUBFixture(documents: [Document("a.xhtml", deep)])

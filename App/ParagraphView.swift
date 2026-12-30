@@ -9,8 +9,6 @@ private let textShare: CGFloat = 0.84
 private let lineSpacing: CGFloat = 1.7
 private let slideTime = 0.18
 private let slideKey = "slide"
-/// A jump further than this many lines slides in from this far.
-private let longestSlide: CGFloat = 3
 
 struct ParagraphView: NSViewRepresentable {
     let paragraph: Paragraph
@@ -150,9 +148,8 @@ private final class ParagraphCanvas: NSView {
         currentLine = line
         if isNew { return .replaced }
         if line == previous { return .stayed }
-        let limit = longestSlide * layout.lineHeight
         let distance = layout.lines[line].centre - layout.lines[previous].centre
-        return .moved(max(-limit, min(limit, distance)))
+        return .moved(slideDistance(distance, lineHeight: layout.lineHeight))
     }
 
     private func lay(out paragraph: Paragraph, as key: Key) -> Layout? {
@@ -239,14 +236,12 @@ private final class ParagraphCanvas: NSView {
             shown = 0...lines.count - 1
             centre = (lines[0].centre + lines[lines.count - 1].centre) / 2
         } else {
-            /// How many whole lines fit between the current one and an edge.
-            func capacity(_ space: CGFloat) -> Int {
-                Int(max(0, space - layout.lineHeight / 2) / layout.lineHeight)
-            }
             shown = visibleLines(
                 count: lines.count, current: currentLine,
                 above: style.linesAbove, below: style.linesBelow,
-                capacityAbove: capacity(anchor), capacityBelow: capacity(bounds.height - anchor))
+                capacityAbove: lineCapacity(space: anchor, lineHeight: layout.lineHeight),
+                capacityBelow: lineCapacity(
+                    space: bounds.height - anchor, lineHeight: layout.lineHeight))
             centre = lines[currentLine].centre
         }
         let origin = NSPoint(

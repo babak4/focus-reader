@@ -18,7 +18,8 @@ import Foundation
 
 public let noVoiceMessage = "No voice is available. You can download one in System Settings."
 
-/// A range longer than this, in UTF-16 units, is a fault in the voice and not a word.
+/// A range longer than this, in UTF-16 units, that runs on past the word it starts in is a fault
+/// in the voice.
 private let longestWordRange = 60
 
 /// Listening speeds, as multiples of the default pace, and the utterance rates measured to give
@@ -72,6 +73,16 @@ public final class SpeechPacer: Pacer {
         engine.onError = { [weak self] id, message in self?.failed(id, message) }
     }
 
+    /// Takes up a voice and a speed, and says whether either is new. A nil speed, one the reader
+    /// is still choosing, leaves the speed as it is.
+    public func use(voiceID: String, speed: Double?) -> Bool {
+        let speed = speed ?? self.speed
+        guard voiceID != self.voiceID || speed != self.speed else { return false }
+        self.voiceID = voiceID
+        self.speed = speed
+        return true
+    }
+
     public func start(_ paragraph: Paragraph, fromWord: Int) {
         stop()
         speak(paragraph, fromWord: fromWord)
@@ -104,11 +115,15 @@ public final class SpeechPacer: Pacer {
     }
 
     private func reached(_ range: NSRange, in id: Int) {
-        guard let current, current.id == id, range.length <= longestWordRange else { return }
+        guard let current, current.id == id, range.location != NSNotFound else { return }
         let words = current.paragraph.words
         let location = words[current.words.lowerBound].range.location + range.location
         // The first word not yet past: the one holding the start of the range.
         guard let word = current.words.first(where: { NSMaxRange(words[$0].range) > location })
+        else { return }
+        // Some words really are that long, and their range stays within them.
+        guard range.length <= longestWordRange
+            || location + range.length <= NSMaxRange(words[word].range)
         else { return }
         show(word)
     }

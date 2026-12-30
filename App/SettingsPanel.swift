@@ -84,7 +84,9 @@ struct SettingsPanel: View {
                     value: Binding(
                         get: { storage.settings.listenSpeed },
                         set: { storage.settings.listenSpeed = $0 }),
-                    range: ReaderCore.Settings.listenSpeeds, step: 0.1)
+                    range: ReaderCore.Settings.listenSpeeds, step: 0.1,
+                    // Or the sentence would start again at every step the drag crosses.
+                    onHold: { model.speedHeld = $0 })
             } else {
                 let speeds = ReaderCore.Settings.speeds
                 StepSlider(
@@ -135,6 +137,8 @@ private struct StepSlider: NSViewRepresentable {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let step: Double
+    /// The mouse has taken hold of the slider, or let go.
+    var onHold: ((Bool) -> Void)?
 
     func makeNSView(context: Context) -> KeyedSlider {
         let slider = KeyedSlider()
@@ -150,6 +154,7 @@ private struct StepSlider: NSViewRepresentable {
         slider.step = step
         slider.doubleValue = value
         slider.onMove = { value = $0 }
+        slider.onHold = onHold
         slider.setAccessibilityLabel(name)
     }
 }
@@ -157,12 +162,16 @@ private struct StepSlider: NSViewRepresentable {
 final class KeyedSlider: NSSlider {
     var step = 1.0
     var onMove: ((Double) -> Void)?
+    var onHold: ((Bool) -> Void)?
 
     override var acceptsFirstResponder: Bool { true }
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        onHold?(true)
+        // Returns once the mouse is let go.
         super.mouseDown(with: event)
+        onHold?(false)
     }
 
     override func keyDown(with event: NSEvent) {

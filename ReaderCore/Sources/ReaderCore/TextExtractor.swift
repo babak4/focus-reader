@@ -51,6 +51,7 @@ private struct ParagraphBuilder {
     private var length = 0  // of `text`, in UTF-16 units
     private var emphasis: [(NSRange, Emphasis)] = []
     private var pendingSpace = false
+    private var pendingGap = false  // from a spacer, which a number may not be split by
     private var lineBreaks = 0  // in a row
     private var images = 0  // met after some text, so noted once it ends
 
@@ -97,7 +98,7 @@ private struct ParagraphBuilder {
             try noteAnchors(inside: element)
             if try !element.select("image, img").isEmpty() { addImage() }
         case "span" where isSpacer(element):
-            pendingSpace = true
+            pendingGap = true
         default:
             let heading = headingTags.contains(tag) ? 1 : 0
             let italic = italicTags.contains(tag) ? 1 : 0
@@ -141,17 +142,26 @@ private struct ParagraphBuilder {
             resolveAnchors()
             lineBreaks = 0
             let beforeSpace = length
-            if pendingSpace && !text.isEmpty {
+            let gap = pendingGap && !(scalar.properties.numericType != nil && endsInNumber)
+            if (pendingSpace || gap) && !text.isEmpty {
                 text.append(" ")
                 length += 1
             }
             pendingSpace = false
+            pendingGap = false
             let start = length
             text.unicodeScalars.append(scalar)
             length += UTF16.width(scalar)
             if italicDepth > 0 { emphasise(.italic, from: start, joining: beforeSpace) }
             if boldDepth > 0 { emphasise(.bold, from: start, joining: beforeSpace) }
         }
+    }
+
+    /// Whether the text so far ends in a number, perhaps with its point or colon.
+    private var endsInNumber: Bool {
+        var end = text[...]
+        if end.last == "." || end.last == ":" { end = end.dropLast() }
+        return end.last?.isNumber == true
     }
 
     /// Marks the text from `start` to the end, extending a range that stopped just before it.
@@ -199,6 +209,7 @@ private struct ParagraphBuilder {
         length = 0
         emphasis = []
         pendingSpace = false
+        pendingGap = false
         lineBreaks = 0
         images = 0
     }

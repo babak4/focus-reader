@@ -93,6 +93,26 @@ private let paragraph = Paragraph(text: "\(first) \(second)")
         #expect(rig.engine.spoken.last?.speed == 2)
     }
 
+    @Test func onlyADifferentVoiceOrSpeedCountsAsAChange() {
+        let pacer = Rig().pacer
+
+        #expect(!pacer.use(voiceID: "voice", speed: 1.5))
+        #expect(pacer.use(voiceID: "other", speed: 1.5))
+        #expect(pacer.use(voiceID: "other", speed: 2))
+        #expect(!pacer.use(voiceID: "other", speed: 2))
+        #expect(pacer.voiceID == "other")
+        #expect(pacer.speed == 2)
+    }
+
+    @Test func aSpeedStillBeingChosenIsNotTakenUp() {
+        let pacer = Rig().pacer
+
+        #expect(!pacer.use(voiceID: "voice", speed: nil))
+        #expect(pacer.use(voiceID: "other", speed: nil))
+
+        #expect(pacer.speed == 1.5)
+    }
+
     @Test func startingInsideASentenceSpeaksTheRestOfIt() {
         let rig = Rig()
 
@@ -161,6 +181,30 @@ private let paragraph = Paragraph(text: "\(first) \(second)")
         rig.engine.onRange?(rig.engine.id, NSRange(location: 4, length: 61))
         #expect(rig.words == [0])
         rig.engine.onRange?(rig.engine.id, NSRange(location: 4, length: 60))
+
+        #expect(rig.words == [0, 1])
+    }
+
+    @Test func aRangeWithNoLocationIsIgnored() {
+        let rig = Rig()
+        // From a word inside the paragraph, so that the location has something to be added to.
+        rig.pacer.start(paragraph, fromWord: 2)
+        rig.engine.start()
+
+        rig.engine.onRange?(rig.engine.id, NSRange(location: NSNotFound, length: 0))
+        rig.engine.range(of: "been")
+
+        #expect(rig.words == [2, 3])
+    }
+
+    @Test func aWordTooLongToBeAFaultIsStillHighlighted() {
+        // Books join words with hyphens, or run them together, into one of any length.
+        let word = String(repeating: "and-so-on-", count: 8)
+        let rig = Rig()
+        rig.pacer.start(Paragraph(text: "See \(word) now."), fromWord: 0)
+        rig.engine.start()
+
+        rig.engine.range(of: word)
 
         #expect(rig.words == [0, 1])
     }

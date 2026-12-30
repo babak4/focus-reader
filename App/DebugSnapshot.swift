@@ -15,8 +15,13 @@ import ReaderCore
 /// - `-dark` or `-light`, `-size 30`, `-font Verdana`
 /// - `-window 900x560`
 /// - `-do key:space,click:450x500,wait:2`: act in turn; keys are space, left, right, up, down,
-///   esc, cmd-w, cmd-q, and aloud, which turns on reading aloud; clicks are from the top left;
-///   `close` presses the window's close button
+///   esc, cmd-w, cmd-q, and aloud and quiet, which turn reading aloud on and off; clicks are from
+///   the top left, and `popclick` is one in the other window, such as the contents list;
+///   `drag:700x190x760x190` presses at the first point and lets go at the second;
+///   `voice:next` picks the next voice; `about:show` opens the About panel, and `other:show` a
+///   plain second window, which unlike a panel keeps the app running once the reader's is closed;
+///   `front:x` keeps the window above other apps' windows, so that it is drawn while being
+///   measured; `close` presses the window's close button
 /// - `-snapshot /path/out.png`: draw the window into this file and quit
 ///
 /// A run that acts or takes a snapshot has a voice that says nothing.
@@ -127,6 +132,13 @@ struct DebugOptions {
         } else {
             line += "opening screen, \(model.storage.recents.count) recent"
         }
+        if let id = model.current?.book.id,
+            let saved = model.storage.recents.first(where: { $0.id == id })?.place
+        {
+            line += " saved \(saved.chapter),\(saved.paragraph),\(saved.word)"
+        }
+        let up = NSApp.windows.filter(\.isVisible).map { $0.title.isEmpty ? "untitled" : $0.title }
+        line += " | windows \(up)"
         let s = model.storage.settings
         line += " | size \(s.size) wpm \(s.wpm) speed \(s.listenSpeed) lines \(s.linesAbove)/"
             + "\(s.linesBelow) wait \(s.waitAfterParagraph) aloud \(s.voiceOn) "
@@ -143,6 +155,27 @@ struct DebugOptions {
         switch (parts[0], parts.last ?? "") {
         case ("key", "aloud"):
             model.current?.session.voiceOn = true
+        case ("key", "quiet"):
+            model.current?.session.voiceOn = false
+        case ("voice", _):
+            let ids = model.voices.map(\.id)
+            if let index = ids.firstIndex(of: model.voiceID) {
+                model.storage.settings.voiceID = ids[(index + 1) % ids.count]
+            }
+        case ("front", _):
+            window.level = .floating
+            window.orderFrontRegardless()
+            try? await Task.sleep(for: .seconds(0.3))
+            print("on screen: \(window.occlusionState.contains(.visible))")
+        case ("about", _):
+            NSApp.orderFrontStandardAboutPanel(nil)
+        case ("other", _):
+            let other = NSWindow(
+                contentRect: NSRect(x: 100, y: 100, width: 240, height: 120),
+                styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            other.title = "Other"
+            other.isReleasedWhenClosed = false
+            other.makeKeyAndOrderFront(nil)
         case ("key", let name):
             let codes: [String: UInt16] = [
                 "space": 49, "left": 123, "right": 124, "down": 125, "up": 126, "esc": 53,
@@ -156,14 +189,31 @@ struct DebugOptions {
                 characters: characters, charactersIgnoringModifiers: characters,
                 isARepeat: false, keyCode: codes[name]!))
         case ("click", let place):
-            let point = place.split(separator: "x").compactMap { Double($0) }
-            let location = NSPoint(x: point[0], y: window.frame.height - point[1])
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                post(NSEvent.mouseEvent(
-                    with: type, location: location, modifierFlags: [], timestamp: 0,
-                    windowNumber: window.windowNumber, context: nil, eventNumber: 0,
-                    clickCount: 1, pressure: 1))
+            click(place, in: window)
+        case ("popclick", let place):
+            guard let other = NSApp.windows.first(where: { $0 !== window && $0.isVisible })
+            else { fatalError("No other window to click in") }
+            click(place, in: other)
+        case ("drag", let places):
+            let n = places.split(separator: "x").compactMap { Double($0) }
+            // A slider tracks only while the system says a button is down, which posted events
+            // do not change.
+            let real = class_getClassMethod(NSEvent.self, #selector(getter: NSEvent.pressedMouseButtons))!
+            let held = class_getClassMethod(NSEvent.self, #selector(NSEvent.debugHeldButtons))!
+            method_exchangeImplementations(real, held)
+            defer { method_exchangeImplementations(real, held) }
+            mouse(.leftMouseDown, at: (n[0], n[1]), in: window)
+            // Slowly, so that the app can act on each step as it would under a hand.
+            for step in 1...8 {
+                try? await Task.sleep(for: .seconds(0.15))
+                let share = Double(step) / 8
+                mouse(
+                    .leftMouseDragged,
+                    at: (n[0] + (n[2] - n[0]) * share, n[1] + (n[3] - n[1]) * share), in: window)
             }
+            try? await Task.sleep(for: .seconds(0.15))
+            print("letting go")
+            mouse(.leftMouseUp, at: (n[2], n[3]), in: window)
         case ("close", _):
             window.performClose(nil)
         case ("wait", let seconds):
@@ -177,6 +227,23 @@ struct DebugOptions {
             try? await Task.sleep(for: .seconds(0.1))
         }
         report(action, model)
+    }
+
+    @MainActor private func click(_ place: String, in window: NSWindow) {
+        let point = place.split(separator: "x").compactMap { Double($0) }
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            mouse(type, at: (point[0], point[1]), in: window)
+        }
+    }
+
+    /// A point is measured from the window's top left.
+    @MainActor private func mouse(
+        _ type: NSEvent.EventType, at point: (Double, Double), in window: NSWindow
+    ) {
+        post(NSEvent.mouseEvent(
+            with: type, location: NSPoint(x: point.0, y: window.frame.height - point.1),
+            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 1))
     }
 
     @MainActor private func post(_ event: NSEvent?) {
@@ -202,6 +269,10 @@ struct DebugOptions {
     private func numbers(_ name: String, separator: Character) -> [Int] {
         value(name)?.split(separator: separator).compactMap { Int($0) } ?? []
     }
+}
+
+private extension NSEvent {
+    @objc class func debugHeldButtons() -> Int { 1 }
 }
 
 /// Stands in for the voice in automated runs: it says nothing and reports nothing back.

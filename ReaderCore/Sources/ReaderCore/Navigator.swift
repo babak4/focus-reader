@@ -81,8 +81,10 @@ public struct Navigator: Sendable {
         return (share(before - first, of: end - first), share(before, of: wordsBefore[starts.count]))
     }
 
-    /// The nearest place to `p` that exists, taking chapter, paragraph and word in turn. Needs a
-    /// book whose chapters all have paragraphs, as an imported one does.
+    /// Brings `p` into the book by taking each index in turn: the chapter into the book, then the
+    /// paragraph into that chapter, then the word into that paragraph. So a chapter out of range
+    /// keeps the paragraph and word indexes, in the first or last chapter. Needs a book whose
+    /// chapters all have paragraphs, as an imported one does.
     public func clamp(_ p: Position) -> Position {
         var place = p
         place.chapter = max(0, min(p.chapter, book.chapters.count - 1))

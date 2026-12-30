@@ -50,6 +50,19 @@ private func at(_ chapter: Int, _ paragraph: Int, _ word: Int) -> Position {
     func contents(of name: String) -> String? {
         try? String(contentsOf: directory.appending(path: name), encoding: .utf8)
     }
+
+    /// The names of the files in the storage directory.
+    var names: [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).sorted()
+    }
+
+    func setReadable(_ readable: Bool) throws {
+        for name in names {
+            try FileManager.default.setAttributes(
+                [.posixPermissions: readable ? 0o644 : 0],
+                ofItemAtPath: directory.appending(path: name).path)
+        }
+    }
 }
 
 @MainActor struct StorageTests {
@@ -249,6 +262,67 @@ private func at(_ chapter: Int, _ paragraph: Int, _ word: Int) -> Position {
         #expect(storage.settings.wpm == 80)
         #expect(storage.settings.listenSpeed == 2)
         #expect(folder.storage().settings == storage.settings)
+    }
+
+    @Test func aFileThatCannotBeReadForNowIsNeitherRenamedNorOverwritten() throws {
+        let folder = try Folder()
+        let first = folder.storage()
+        first.settings.size = 30
+        _ = try first.opened(book(), at: folder.file("a.epub"))
+        let settings = try #require(folder.contents(of: "settings.json"))
+        let recents = try #require(folder.contents(of: "recents.json"))
+
+        try folder.setReadable(false)
+        let storage = folder.storage()
+        #expect(storage.settings == Settings())
+        #expect(storage.recents.isEmpty)
+        // The files can be read again before anything is written over them.
+        try folder.setReadable(true)
+        storage.settings.wpm = 300
+        _ = try storage.opened(book("two"), at: folder.file("b.epub"))
+        storage.savePlace(at(1, 0, 0), bookID: "two")
+        storage.remove(bookID: "two")
+
+        #expect(storage.settings.wpm == 300)
+        #expect(folder.contents(of: "settings.json") == settings)
+        #expect(folder.contents(of: "recents.json") == recents)
+        #expect(folder.names == ["recents.json", "settings.json"])
+    }
+
+    @Test func aBadEntryIsCopiedAsideOnceHoweverOftenItIsRead() throws {
+        let folder = try Folder()
+        let json = #"[{"title": "no id"}, {"id": "kept"}]"#
+        try folder.put(json, in: "recents.json")
+
+        _ = folder.storage()
+        _ = folder.storage()
+        _ = folder.storage()
+
+        #expect(folder.names == ["recents.json", "recents.json.corrupt"])
+
+        // Another bad file is still worth keeping.
+        let other = #"[{"title": "still no id"}]"#
+        try folder.put(other, in: "recents.json")
+        _ = folder.storage()
+        _ = folder.storage()
+
+        #expect(folder.contents(of: "recents.json.corrupt") == json)
+        #expect(folder.contents(of: "recents.json.2.corrupt") == other)
+        #expect(folder.contents(of: "recents.json.3.corrupt") == nil)
+    }
+
+    @Test(arguments: [".Trash", ".Trashes/501"])
+    func aBookInTheTrashIsMissing(trash: String) throws {
+        let folder = try Folder()
+        let storage = folder.storage()
+        let url = try folder.file("a.epub")
+        _ = try storage.opened(book(), at: url)
+        let bin = folder.root.appending(path: trash)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+
+        try FileManager.default.moveItem(at: url, to: bin.appending(path: "a.epub"))
+
+        #expect(folder.storage().recents[0].fileURL == nil)
     }
 
     @Test func oneDamagedEntryDoesNotLoseTheOtherBooks() throws {

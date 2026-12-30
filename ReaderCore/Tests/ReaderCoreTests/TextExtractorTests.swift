@@ -214,7 +214,8 @@ struct TextExtractorTests {
 
     @Test(arguments: [
         "", "epub:type='bodymatter chapter'", "epub:type='sidebar'", "role='doc-chapter'",
-        "class='footnote-text'",
+        "class='footnote-text'", "data-type='note'", "data-type='chapter'", "aria-hidden='true'",
+        "class='hidden'",
     ])
     func otherSectionsKeepTheirText(marking: String) throws {
         #expect(try texts("<aside \(marking)><p>Kept.</p></aside>") == ["Kept."])
@@ -288,6 +289,16 @@ struct TextExtractorTests {
     func anEmptyStyledSpanAfterAPointOrNumberIsAGap(before: String, after: String) throws {
         let html = "<p>\(before)<span class='sp'/>\(after)</p>"
         #expect(try texts(html) == ["\(before) \(after)"])
+    }
+
+    @Test(arguments: [("3.", "14"), ("19", "84"), ("10:", "30")])
+    func anEmptyStyledSpanNeverSplitsANumber(before: String, after: String) throws {
+        #expect(try texts("<p>\(before)<span class=x></span>\(after)</p>") == [before + after])
+    }
+
+    @Test(arguments: [("Item 3.", "14 pies."), ("In 19", "84.")])
+    func theRestOfANumberStaysJoinedAcrossElements(before: String, after: String) throws {
+        #expect(try texts("<p>\(before)<span class=x></span><i>\(after)</i></p>") == [before + after])
     }
 
     @Test(arguments: [

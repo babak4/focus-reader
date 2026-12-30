@@ -8,12 +8,21 @@ public enum ImportError: Error, Equatable {
     case notAnEPUB, damaged, copyProtected, noReadableText
 }
 
+/// The most that a book's files may unpack to, taken together.
+private let maxTotalSize = 200 * 1024 * 1024
+
 /// Reads an EPUB 2 or 3 file, writing nothing to disk. The book's id is the file's SHA-256.
 /// Throws `ImportError`, or the system's own error if the file cannot be read.
 public func importEPUB(at url: URL) throws -> Book {
+    try importEPUB(at: url, maxTextSize: maxTotalSize)
+}
+
+/// The same with another limit on all the text together, so that a test need not reach the real one.
+func importEPUB(at url: URL, maxTextSize: Int) throws -> Book {
     let data = try Data(contentsOf: url, options: .mappedIfSafe)
     do {
-        return try readBook(data, fileName: url.deletingPathExtension().lastPathComponent)
+        let name = url.deletingPathExtension().lastPathComponent
+        return try readBook(data, fileName: name, maxTextSize: maxTextSize)
     } catch let error as ImportError {
         throw error
     } catch {
@@ -22,8 +31,8 @@ public func importEPUB(at url: URL) throws -> Book {
     }
 }
 
-private func readBook(_ data: Data, fileName: String) throws -> Book {
-    let files = try BookFiles(data)
+private func readBook(_ data: Data, fileName: String, maxTextSize: Int) throws -> Book {
+    let files = try BookFiles(data, maxTextSize: maxTextSize)
     let package = try Package(files)
     try checkProtection(files, package)
 
@@ -55,12 +64,15 @@ private struct Link {
 private let maxFileSize = 50 * 1024 * 1024
 
 /// The files of a book, held in memory.
-private struct BookFiles {
+private final class BookFiles {
     private let archive: Archive
     private var entries: [String: Entry] = [:]
     private var namesByLowercase: [String: String] = [:]
+    /// How much more text may be unpacked.
+    private var allowance: Int
 
-    init(_ data: Data) throws {
+    init(_ data: Data, maxTextSize: Int) throws {
+        allowance = maxTextSize
         guard data.starts(with: Data("PK".utf8)) else { throw ImportError.notAnEPUB }
         archive = try Archive(data: data, accessMode: .read)
         for entry in archive {
@@ -103,12 +115,14 @@ private struct BookFiles {
             throw ImportError.damaged
         }
         var data = Data()
+        let limit = min(maxFileSize, allowance)
         let checksum = try archive.extract(entry) { chunk in
             data.append(chunk)
             // The size the archive declares can be a lie.
-            if data.count > maxFileSize { throw ImportError.damaged }
+            if data.count > limit { throw ImportError.damaged }
         }
         guard checksum == entry.checksum else { throw ImportError.damaged }
+        allowance -= data.count
         return decodeText(data)
     }
 }
