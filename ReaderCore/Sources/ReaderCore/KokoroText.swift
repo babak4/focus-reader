@@ -115,10 +115,11 @@ private let rules: [Rule] = [
             amount += " point " + spacedDigits(text.substring(with: match.range(at: 3)))
         }
         let magnitude = text.substring(with: match.range(at: 4))
+        let unit = currencies[text.substring(with: match.range(at: 1))]!
         // "a $5 million-dollar deal" already names the unit.
-        let next = text.substring(from: NSMaxRange(match.range)).first
-        if next == "-" || next == "‐" { return amount + magnitude }
-        return "\(amount)\(magnitude) \(currencies[text.substring(with: match.range(at: 1))]!)s"
+        let rest = text.substring(from: NSMaxRange(match.range))
+        let namesUnit = rest.range(of: "^[-‐]\(unit)", options: [.regularExpression, .caseInsensitive])
+        return namesUnit == nil ? "\(amount)\(magnitude) \(unit)s" : amount + magnitude
     },
     // Money with cents, which is otherwise silent.
     Rule(#"([$£€])("# + number + #")\.([0-9][0-9])(?![0-9]|\.[0-9])"#) { match, text in
