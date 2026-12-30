@@ -12,8 +12,8 @@ enum KokoroVoiceStore {
         voicesDirectory.appending(path: "\(key).npy")
     }
 
-    /// The voices to offer, none without a model. Only a glance at the files, as this runs each
-    /// time the settings open; they are checked in full when loaded.
+    /// The voices to offer, none without a model. Only a glance at the files, as this runs when a
+    /// book opens and when the app comes to the front; they are checked in full when loaded.
     static func installedVoices() -> [VoiceInfo] {
         guard hasContent(modelURL) else { return [] }
         // The list of a folder is not to be had through a link to it.

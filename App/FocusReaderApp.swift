@@ -129,6 +129,7 @@ private struct RootView: View {
                 .overlay(alignment: .topTrailing) {
                     if let panel = model.panel {
                         SettingsPanel(model: model, panel: panel, style: style)
+                            // Just under the buttons, which are shorter than the bar.
                             .padding(
                                 EdgeInsets(
                                     top: topBarHeight - 4, leading: 0, bottom: 8, trailing: 20))

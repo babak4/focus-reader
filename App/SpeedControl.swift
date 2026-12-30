@@ -41,7 +41,7 @@ struct SpeedControl: View {
                 .font(.system(size: 11))
                 .monospacedDigit()
                 .foregroundStyle(Color(nsColor: palette.soft))
-                .frame(width: 54, alignment: .trailing)
+                .frame(width: 54, alignment: .leading)
         }
         .help("Reading speed")
     }

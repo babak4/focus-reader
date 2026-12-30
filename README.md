@@ -116,8 +116,10 @@ The bar at the top has:
 - **Books**, which goes back to your books.
 
 The bottom row has the buttons to play and move, and the speed slider: words a minute when reading
-silently, a multiple of the voice's pace when reading aloud. The app remembers each. It reads aloud
-from the start; choose **None** in the voice menu to read silently.
+silently, a multiple of the voice's pace when reading aloud. The app remembers each.
+
+Reading aloud is on at first, with George once Kokoro is installed. If reading aloud was off before,
+it stays off (the voice menu says **None**) until you pick a voice.
 
 | Key | What it does |
 |---|---|
@@ -167,8 +169,8 @@ If the app says Kokoro's files are missing or damaged, run the script again: it 
 its own files that need it. A damaged voice that you added yourself is not one of them, so download
 that one again.
 
-There is no need to restart the app. George (Kokoro) is then the default, unless you have already
-picked a voice. Other voices marked (Kokoro), such as Heart (Kokoro), are in the voice menu.
+There is no need to restart the app. Voices marked (Kokoro), such as Heart (Kokoro), are in the
+voice menu.
 
 - While reading aloud with Kokoro the app uses about 1 to 2.5 GB of memory.
 - The first sentence takes a moment to start, and longer the first time after a build.
