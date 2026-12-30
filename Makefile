@@ -3,7 +3,7 @@
 
 INSTALL_DIR ?= /Applications
 APP = $(INSTALL_DIR)/FocusReader.app
-SWIFT_PATHS = App ReaderCore/Sources ReaderCore/Tests ReaderCore/Package.swift
+SWIFT_PATHS = App ReaderCore/Sources ReaderCore/Tests ReaderCore/Package.swift scripts/make-icon.swift
 XCODEBUILD = xcodebuild -project FocusReader.xcodeproj -scheme FocusReader -derivedDataPath build -quiet
 # Set here so that a FILTER in the environment cannot narrow the tests; `make test FILTER=x` still does.
 FILTER =

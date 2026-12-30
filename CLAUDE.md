@@ -28,6 +28,8 @@ The project and `App/Info.plist` are generated and untracked: change `project.ym
 naming a test file also works: `LineWindowTests` has no suite, and `SpeechPacerTests` also runs
 `SpeechRateTests` from the same file.
 
+The app icon is drawn by `swift scripts/make-icon.swift`: change the script, not the PNGs in `App/Assets.xcassets`.
+
 ## Architecture
 
 `ReaderCore/` is a Swift package with the logic and no UI or AVFoundation. `App/` is SwiftUI and AppKit
