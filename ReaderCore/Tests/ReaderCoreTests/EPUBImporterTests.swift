@@ -31,7 +31,8 @@ private enum ContentsFormat: CaseIterable {
 }
 
 private func fixture(_ documents: [Document], _ entries: [Entry], as format: ContentsFormat = .nav)
-    -> EPUBFixture {
+    -> EPUBFixture
+{
     var fixture = EPUBFixture(documents: documents)
     switch format {
     case .nav: fixture.nav = entries
@@ -56,10 +57,11 @@ struct EPUBImporterTests {
 
         #expect(book.title == "The Book")
         #expect(outline(book) == [["Beginning", "First."], ["End", "Second."]])
-        #expect(book.toc.map(\.position) == [
-            Position(chapter: 0, paragraph: 0, word: 0),
-            Position(chapter: 1, paragraph: 0, word: 0),
-        ])
+        #expect(
+            book.toc.map(\.position) == [
+                Position(chapter: 0, paragraph: 0, word: 0),
+                Position(chapter: 1, paragraph: 0, word: 0),
+            ])
     }
 
     @Test func theNavDocumentIsPreferredToTheNCX() throws {
@@ -78,8 +80,10 @@ struct EPUBImporterTests {
 
     @Test func aChapterSpanningTwoFilesIsOneChapter() throws {
         let book = try fixture(
-            [Document("a.xhtml", paras("One.")), Document("b.xhtml", paras("Still one.")),
-             Document("c.xhtml", paras("Two."))],
+            [
+                Document("a.xhtml", paras("One.")), Document("b.xhtml", paras("Still one.")),
+                Document("c.xhtml", paras("Two.")),
+            ],
             [Entry("I", "Text/a.xhtml"), Entry("II", "Text/c.xhtml")]
         ).importBook()
 
@@ -110,28 +114,37 @@ struct EPUBImporterTests {
     @Test(arguments: ContentsFormat.allCases)
     private func partsWithChaptersInSeparateFilesUseTheChapters(format: ContentsFormat) throws {
         let book = try fixture(
-            [Document("p1.xhtml", paras("Part one.")), Document("a.xhtml", paras("A.")),
-             Document("b.xhtml", paras("B.")), Document("c.xhtml", paras("C.")),
-             Document("d.xhtml", paras("D."))],
-            [Entry("Part I", "Text/p1.xhtml", [Entry("1", "Text/a.xhtml"), Entry("2", "Text/b.xhtml")]),
-             Entry("Part II", nil, [Entry("3", "Text/c.xhtml"), Entry("4", "Text/d.xhtml")])],
+            [
+                Document("p1.xhtml", paras("Part one.")), Document("a.xhtml", paras("A.")),
+                Document("b.xhtml", paras("B.")), Document("c.xhtml", paras("C.")),
+                Document("d.xhtml", paras("D.")),
+            ],
+            [
+                Entry("Part I", "Text/p1.xhtml", [Entry("1", "Text/a.xhtml"), Entry("2", "Text/b.xhtml")]),
+                Entry("Part II", nil, [Entry("3", "Text/c.xhtml"), Entry("4", "Text/d.xhtml")]),
+            ],
             as: format
         ).importBook()
 
         // A Part's own title page stays under the Part's name.
-        #expect(outline(book) == [
-            ["Part I", "Part one."], ["1", "A."], ["2", "B."], ["3", "C."], ["4", "D."],
-        ])
-        #expect(contents(book) == [
-            "0 Part I: Part one.", "1 1: A.", "1 2: B.", "0 Part II: C.", "1 3: C.", "1 4: D.",
-        ])
+        #expect(
+            outline(book) == [
+                ["Part I", "Part one."], ["1", "A."], ["2", "B."], ["3", "C."], ["4", "D."],
+            ])
+        #expect(
+            contents(book) == [
+                "0 Part I: Part one.", "1 1: A.", "1 2: B.", "0 Part II: C.", "1 3: C.", "1 4: D.",
+            ])
     }
 
     @Test func aSingleWrappingEntryUsesItsChildren() throws {
         let book = try fixture(
             [Document("a.xhtml", paras("A.")), Document("b.xhtml", paras("B."))],
-            [Entry("The Book", "Text/a.xhtml",
-                   [Entry("1", "Text/a.xhtml"), Entry("2", "Text/b.xhtml")])]
+            [
+                Entry(
+                    "The Book", "Text/a.xhtml",
+                    [Entry("1", "Text/a.xhtml"), Entry("2", "Text/b.xhtml")])
+            ]
         ).importBook()
 
         #expect(outline(book) == [["1", "A."], ["2", "B."]])
@@ -140,10 +153,17 @@ struct EPUBImporterTests {
 
     @Test func aWrappingEntryAroundPartsUsesTheChaptersInsideThem() throws {
         let documents = ["a", "b", "c", "d"].map { Document("\($0).xhtml", paras($0)) }
-        let book = try fixture(documents, [Entry("All", nil, [
-            Entry("Part I", nil, [Entry("1", "Text/a.xhtml"), Entry("2", "Text/b.xhtml")]),
-            Entry("Part II", nil, [Entry("3", "Text/c.xhtml"), Entry("4", "Text/d.xhtml")]),
-        ])]).importBook()
+        let book = try fixture(
+            documents,
+            [
+                Entry(
+                    "All", nil,
+                    [
+                        Entry("Part I", nil, [Entry("1", "Text/a.xhtml"), Entry("2", "Text/b.xhtml")]),
+                        Entry("Part II", nil, [Entry("3", "Text/c.xhtml"), Entry("4", "Text/d.xhtml")]),
+                    ])
+            ]
+        ).importBook()
 
         #expect(book.chapters.map(\.title) == ["1", "2", "3", "4"])
     }
@@ -151,9 +171,15 @@ struct EPUBImporterTests {
     @Test func wrappersWithOnlyOneChildKeepTheChaptersInsideThem() throws {
         let book = try fixture(
             [Document("a.xhtml", paras("A.")), Document("b.xhtml", paras("B."))],
-            [Entry("All", nil,
-                   [Entry("Part I", nil,
-                          [Entry("1", "Text/a.xhtml"), Entry("2", "Text/b.xhtml")])])]
+            [
+                Entry(
+                    "All", nil,
+                    [
+                        Entry(
+                            "Part I", nil,
+                            [Entry("1", "Text/a.xhtml"), Entry("2", "Text/b.xhtml")])
+                    ])
+            ]
         ).importBook()
 
         #expect(outline(book) == [["1", "A."], ["2", "B."]])
@@ -162,26 +188,40 @@ struct EPUBImporterTests {
 
     @Test func aPartWithASingleSubGroupUsesTheChaptersInsideIt() throws {
         let book = try fixture(
-            [Document("p1.xhtml", paras("Part one.")), Document("a.xhtml", paras("A.")),
-             Document("b.xhtml", paras("B.")), Document("c.xhtml", paras("C."))],
-            [Entry("Part I", "Text/p1.xhtml",
-                   [Entry("Book One", nil,
-                          [Entry("1", "Text/a.xhtml"), Entry("2", "Text/b.xhtml")])]),
-             Entry("Part II", "Text/c.xhtml")]
+            [
+                Document("p1.xhtml", paras("Part one.")), Document("a.xhtml", paras("A.")),
+                Document("b.xhtml", paras("B.")), Document("c.xhtml", paras("C.")),
+            ],
+            [
+                Entry(
+                    "Part I", "Text/p1.xhtml",
+                    [
+                        Entry(
+                            "Book One", nil,
+                            [Entry("1", "Text/a.xhtml"), Entry("2", "Text/b.xhtml")])
+                    ]),
+                Entry("Part II", "Text/c.xhtml"),
+            ]
         ).importBook()
 
-        #expect(outline(book) == [
-            ["Part I", "Part one."], ["1", "A."], ["2", "B."], ["Part II", "C."],
-        ])
+        #expect(
+            outline(book) == [
+                ["Part I", "Part one."], ["1", "A."], ["2", "B."], ["Part II", "C."],
+            ])
     }
 
     @Test func sectionsInsideOneFileAreListedButDoNotSplitTheChapter() throws {
         let book = try fixture(
-            [Document("a.xhtml", #"<p>Start.</p><h2 id="x">X</h2><h2 id="y">Y</h2>"#),
-             Document("b.xhtml", paras("Next."))],
-            [Entry("I", "Text/a.xhtml",
-                   [Entry("X", "Text/a.xhtml#x"), Entry("Y", "Text/a.xhtml#y")]),
-             Entry("II", "Text/b.xhtml")]
+            [
+                Document("a.xhtml", #"<p>Start.</p><h2 id="x">X</h2><h2 id="y">Y</h2>"#),
+                Document("b.xhtml", paras("Next.")),
+            ],
+            [
+                Entry(
+                    "I", "Text/a.xhtml",
+                    [Entry("X", "Text/a.xhtml#x"), Entry("Y", "Text/a.xhtml#y")]),
+                Entry("II", "Text/b.xhtml"),
+            ]
         ).importBook()
 
         #expect(outline(book) == [["I", "Start.", "X", "Y"], ["II", "Next."]])
@@ -232,10 +272,14 @@ struct EPUBImporterTests {
     @Test(arguments: ContentsFormat.allCases)
     private func percentEncodedLinksResolve(format: ContentsFormat) throws {
         let book = try fixture(
-            [Document("a.xhtml", paras("One.")),
-             Document("chapter two é.xhtml", #"<p>Two.</p><p id="né">Three.</p>"#)],
-            [Entry("II", "Text/chapter%20two%20%C3%A9.xhtml"),
-             Entry("III", "Text/chapter%20two%20%C3%A9.xhtml#n%C3%A9")],
+            [
+                Document("a.xhtml", paras("One.")),
+                Document("chapter two é.xhtml", #"<p>Two.</p><p id="né">Three.</p>"#),
+            ],
+            [
+                Entry("II", "Text/chapter%20two%20%C3%A9.xhtml"),
+                Entry("III", "Text/chapter%20two%20%C3%A9.xhtml#n%C3%A9"),
+            ],
             as: format
         ).importBook()
 
@@ -246,7 +290,8 @@ struct EPUBImporterTests {
         var book = fixture(
             [Document("a.xhtml", paras("One.")), Document("b.xhtml", paras("Two."))], [])
         book.nav = [Entry("unused")]
-        book.files["OEBPS/nav.xhtml"] = Data("""
+        book.files["OEBPS/nav.xhtml"] = Data(
+            """
             <html><body><nav epub:type="toc"><ol>
               <li><a href="./Text/../TEXT/B.XHTML">II</a></li>
             </ol></nav></body></html>
@@ -266,11 +311,15 @@ struct EPUBImporterTests {
 
     @Test func anAnchorWithNothingAfterItMeansTheNextParagraph() throws {
         let book = try fixture(
-            [Document("a.xhtml", #"<p>One.</p><a id="end"></a>"#),
-             Document("empty.xhtml"),
-             Document("b.xhtml", #"<p>Two.</p><a id="end"></a>"#)],
-            [Entry("I", "Text/a.xhtml"), Entry("II", "Text/a.xhtml#end"),
-             Entry("Past the end", "Text/b.xhtml#end")]
+            [
+                Document("a.xhtml", #"<p>One.</p><a id="end"></a>"#),
+                Document("empty.xhtml"),
+                Document("b.xhtml", #"<p>Two.</p><a id="end"></a>"#),
+            ],
+            [
+                Entry("I", "Text/a.xhtml"), Entry("II", "Text/a.xhtml#end"),
+                Entry("Past the end", "Text/b.xhtml#end"),
+            ]
         ).importBook()
 
         #expect(outline(book) == [["I", "One."], ["II", "Two."]])
@@ -291,12 +340,16 @@ struct EPUBImporterTests {
 
     @Test func nonLinearItemsAreSkippedUnlessTheContentsPointAtThem() throws {
         let book = try fixture(
-            [Document("a.xhtml", paras("One.")),
-             Document("pop-up.xhtml", paras("Aside."), linear: false),
-             Document("appendix.xhtml", paras("Appendix."), linear: false),
-             Document("loose.xhtml", paras("Loose."), inSpine: false)],
-            [Entry("I", "Text/a.xhtml"), Entry("Appendix", "Text/appendix.xhtml"),
-             Entry("Loose", "Text/loose.xhtml")]
+            [
+                Document("a.xhtml", paras("One.")),
+                Document("pop-up.xhtml", paras("Aside."), linear: false),
+                Document("appendix.xhtml", paras("Appendix."), linear: false),
+                Document("loose.xhtml", paras("Loose."), inSpine: false),
+            ],
+            [
+                Entry("I", "Text/a.xhtml"), Entry("Appendix", "Text/appendix.xhtml"),
+                Entry("Loose", "Text/loose.xhtml"),
+            ]
         ).importBook()
 
         #expect(outline(book) == [["I", "One."], ["Appendix", "Appendix."]])
@@ -369,7 +422,8 @@ struct EPUBImporterTests {
     // MARK: Copy protection
 
     private static func encryption(_ algorithm: String, of uri: String) -> Data {
-        Data("""
+        Data(
+            """
             <?xml version="1.0"?>
             <encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"
                         xmlns:enc="http://www.w3.org/2001/04/xmlenc#">

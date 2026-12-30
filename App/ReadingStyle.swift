@@ -11,13 +11,14 @@ enum ReadingFont: String, CaseIterable {
 
     func font(size: CGFloat, traits: NSFontDescriptor.SymbolicTraits) -> NSFont {
         let system = NSFont.systemFont(ofSize: size)
-        let plain: NSFont = switch self {
-        case .georgia, .verdana: NSFont(name: rawValue, size: size) ?? system
-        case .newYork:
-            system.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: size) }
-                ?? system
-        case .sanFrancisco: system
-        }
+        let plain: NSFont =
+            switch self {
+            case .georgia, .verdana: NSFont(name: rawValue, size: size) ?? system
+            case .newYork:
+                system.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: size) }
+                    ?? system
+            case .sanFrancisco: system
+            }
         guard !traits.isEmpty else { return plain }
         let descriptor = plain.fontDescriptor.withSymbolicTraits(
             plain.fontDescriptor.symbolicTraits.union(traits))

@@ -133,10 +133,11 @@ struct Notice {
     func closeBookOrWindow() {
         // No window is the key one while another app is in front. (orderedWindows leaves out
         // panels, such as About.)
-        let front = NSApp.keyWindow
+        let front =
+            NSApp.keyWindow
             ?? (NSWindow.windowNumbers() ?? []).lazy
-                .compactMap { NSApp.window(withWindowNumber: $0.intValue) }
-                .first(where: \.isVisible)
+            .compactMap { NSApp.window(withWindowNumber: $0.intValue) }
+            .first(where: \.isVisible)
         // One that cannot close, such as the contents list, is part of the reading window.
         let isAnother = front !== readerWindow && front?.styleMask.contains(.closable) == true
         if current == nil || isAnother {

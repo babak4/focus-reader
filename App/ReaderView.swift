@@ -128,8 +128,8 @@ struct ReaderView: View {
     }
 }
 
-private extension View {
-    func fading(_ hidden: Bool) -> some View {
+extension View {
+    fileprivate func fading(_ hidden: Bool) -> some View {
         opacity(hidden ? 0 : 1)
             .allowsHitTesting(!hidden)
             .animation(.easeInOut(duration: 0.4), value: hidden)

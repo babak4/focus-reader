@@ -17,11 +17,12 @@ private func at(_ chapter: Int, _ paragraph: Int, _ word: Int) -> Position {
 
 /// Ten words. Sentences start at words 0 and 3 of (0, 1), word 0 of (0, 2), and words 0 and 2 of
 /// (2, 0). The book starts and ends with a note, and its middle chapter is only a note.
-private let navigator = Navigator(book: book([
-    [note, text("One two three. Four five."), text("Six seven.")],
-    [note],
-    [text("Eight nine. Ten."), note],
-]))
+private let navigator = Navigator(
+    book: book([
+        [note, text("One two three. Four five."), text("Six seven.")],
+        [note],
+        [text("Eight nine. Ten."), note],
+    ]))
 
 struct NavigatorTests {
     @Test func aSentenceStartsAtItsFirstWord() {

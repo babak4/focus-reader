@@ -25,7 +25,8 @@ struct SettingsPanel: View {
         // The shadow is the box's alone, or the words would cast their own.
         .background(
             shape.fill(Color(nsColor: palette.panel))
-                .shadow(color: .black.opacity(0.25), radius: 14, y: 6))
+                .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
+        )
         .overlay(shape.strokeBorder(Color(nsColor: palette.line)))
     }
 
@@ -47,15 +48,19 @@ struct SettingsPanel: View {
             row("Lines above") { lines("Lines above", $storage.settings.linesAbove) }
             row("Lines below") { lines("Lines below", $storage.settings.linesBelow) }
             row("Dark theme") {
-                checkbox("Dark theme", Binding(
-                    get: { style.dark }, set: { storage.settings.dark = $0 }))
+                checkbox(
+                    "Dark theme",
+                    Binding(
+                        get: { style.dark }, set: { storage.settings.dark = $0 }))
             }
             row("Wait after each paragraph") {
                 checkbox("Wait after each paragraph", $storage.settings.waitAfterParagraph)
             }
             row("Voice") {
-                Picker("Voice", selection: Binding(
-                    get: { model.voiceID }, set: { storage.settings.voiceID = $0 })
+                Picker(
+                    "Voice",
+                    selection: Binding(
+                        get: { model.voiceID }, set: { storage.settings.voiceID = $0 })
                 ) {
                     if model.voices.isEmpty { Text("None").tag("") }
                     ForEach(model.voices) { Text($0.name).tag($0.id) }

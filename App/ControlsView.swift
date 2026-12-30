@@ -46,11 +46,14 @@ struct ControlsView: View {
                 Text("Para")
                 Image(systemName: "forward.end.fill")
             }
-            Toggle("Read aloud", isOn: Binding(
-                get: { session.voiceOn }, set: { session.voiceOn = $0 }))
-                .toggleStyle(.checkbox)
-                .font(.system(size: 13))
-                .padding(.leading, 10)
+            Toggle(
+                "Read aloud",
+                isOn: Binding(
+                    get: { session.voiceOn }, set: { session.voiceOn = $0 })
+            )
+            .toggleStyle(.checkbox)
+            .font(.system(size: 13))
+            .padding(.leading, 10)
         }
         .fixedSize()
     }

@@ -165,9 +165,11 @@ private final class ParagraphCanvas: NSView {
         // A paragraph with nothing to read is a note, and sits in the middle.
         spacing.alignment = paragraph.words.isEmpty ? .center : .natural
 
-        let storage = NSTextStorage(string: paragraph.text, attributes: [
-            .font: font, .paragraphStyle: spacing, .foregroundColor: style.palette.dim,
-        ])
+        let storage = NSTextStorage(
+            string: paragraph.text,
+            attributes: [
+                .font: font, .paragraphStyle: spacing, .foregroundColor: style.palette.dim,
+            ])
         for (range, emphasis) in paragraph.emphasis {
             var traits: NSFontDescriptor.SymbolicTraits = isHeading ? .bold : []
             traits.insert(emphasis == .bold ? .bold : .italic)
@@ -192,8 +194,9 @@ private final class ParagraphCanvas: NSView {
         let all = manager.glyphRange(for: container)
         manager.enumerateLineFragments(forGlyphRange: all) { rect, _, _, glyphs, _ in
             let baseline = rect.minY + manager.location(forGlyphAt: glyphs.location).y
-            lines.append(Line(
-                glyphs: glyphs, centre: baseline - (font.ascender + font.descender) / 2))
+            lines.append(
+                Line(
+                    glyphs: glyphs, centre: baseline - (font.ascender + font.descender) / 2))
         }
         guard !lines.isEmpty else { return nil }
         return Layout(

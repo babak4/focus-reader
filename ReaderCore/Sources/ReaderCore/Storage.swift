@@ -99,9 +99,10 @@ public struct RecentBook: Codable, Identifiable, Sendable {
     /// thrown away.
     public var fileURL: URL? {
         var isStale = false
-        guard let url = try? URL(
-            resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
-            bookmarkDataIsStale: &isStale),
+        guard
+            let url = try? URL(
+                resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
+                bookmarkDataIsStale: &isStale),
             FileManager.default.fileExists(atPath: url.path),
             // The bookmark follows a file into the Trash, which each disk names for itself.
             !url.pathComponents.contains(where: [".Trash", ".Trashes"].contains)
@@ -252,15 +253,15 @@ public struct RecentBook: Codable, Identifiable, Sendable {
     }
 }
 
-private extension KeyedDecodingContainer {
+extension KeyedDecodingContainer {
     /// Leaves `field` as it is if there is nothing readable under `key`.
-    func read<Value: Decodable>(_ key: Key, into field: inout Value) {
+    fileprivate func read<Value: Decodable>(_ key: Key, into field: inout Value) {
         if let value = try? decode(Value.self, forKey: key) { field = value }
     }
 }
 
-private extension Comparable {
-    func clamped(to range: ClosedRange<Self>) -> Self {
+extension Comparable {
+    fileprivate func clamped(to range: ClosedRange<Self>) -> Self {
         min(max(self, range.lowerBound), range.upperBound)
     }
 }

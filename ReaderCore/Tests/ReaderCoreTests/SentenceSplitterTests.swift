@@ -36,17 +36,19 @@ struct SentenceSplitterTests {
     }
 
     @Test func wordsSplitOnlyOnWhitespace() {
-        #expect(words("It was spring-cleaning time\u{2014}at last.")
-            == ["It", "was", "spring-cleaning", "time\u{2014}at", "last."])
+        #expect(
+            words("It was spring-cleaning time\u{2014}at last.")
+                == ["It", "was", "spring-cleaning", "time\u{2014}at", "last."])
         #expect(words("  two\u{00A0}\n words ") == ["two", "words"])
     }
 
     @Test func rangesAreInUTF16Units() {
         let split = splitSentences("🐭 ran. Café shut.")
-        #expect(split.words.map(\.range) == [
-            NSRange(location: 0, length: 2), NSRange(location: 3, length: 4),
-            NSRange(location: 8, length: 4), NSRange(location: 13, length: 5),
-        ])
+        #expect(
+            split.words.map(\.range) == [
+                NSRange(location: 0, length: 2), NSRange(location: 3, length: 4),
+                NSRange(location: 8, length: 4), NSRange(location: 13, length: 5),
+            ])
     }
 
     @Test func everyWordBelongsToExactlyOneSentence() {

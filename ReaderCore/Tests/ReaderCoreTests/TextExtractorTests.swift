@@ -25,7 +25,8 @@ struct TextExtractorTests {
     // MARK: Paragraphs
 
     @Test func eachBlockBecomesOneParagraph() throws {
-        let result = try paragraphs("""
+        let result = try paragraphs(
+            """
             <h1>Title</h1>
             <p>A paragraph.</p>
             <ul><li>First item</li><li>Second item</li></ul>
@@ -36,13 +37,15 @@ struct TextExtractorTests {
             </div>
             <h6>Small heading</h6>
             """)
-        #expect(result.map(\.text) == [
-            "Title", "A paragraph.", "First item", "Second item", "Quoted.",
-            "Roses are red, violets are blue.", "Second verse.", "Small heading",
-        ])
-        #expect(result.map(\.kind) == [
-            .heading, .text, .text, .text, .text, .text, .text, .heading,
-        ])
+        #expect(
+            result.map(\.text) == [
+                "Title", "A paragraph.", "First item", "Second item", "Quoted.",
+                "Roses are red, violets are blue.", "Second verse.", "Small heading",
+            ])
+        #expect(
+            result.map(\.kind) == [
+                .heading, .text, .text, .text, .text, .text, .text, .heading,
+            ])
     }
 
     @Test func blocksInsideAHeadingAreHeadings() throws {
@@ -57,8 +60,9 @@ struct TextExtractorTests {
     }
 
     @Test func bareTextIsNeverLost() throws {
-        #expect(try texts("<div>Before<p>Inside</p>After</div>Loose <span>end</span>")
-            == ["Before", "Inside", "After", "Loose end"])
+        #expect(
+            try texts("<div>Before<p>Inside</p>After</div>Loose <span>end</span>")
+                == ["Before", "Inside", "After", "Loose end"])
     }
 
     // MARK: Line breaks
@@ -84,8 +88,9 @@ struct TextExtractorTests {
     }
 
     @Test func anImageInsideTextFollowsThatText() throws {
-        #expect(try texts("<p>Before <img src='a.png'/> after.</p><p>Next</p>")
-            == ["Before after.", "image skipped", "Next"])
+        #expect(
+            try texts("<p>Before <img src='a.png'/> after.</p><p>Next</p>")
+                == ["Before after.", "image skipped", "Next"])
     }
 
     @Test func anImageBeforeAnyTextComesFirst() throws {
@@ -126,8 +131,11 @@ struct TextExtractorTests {
     }
 
     @Test func tablesLeaveNoText() throws {
-        #expect(try texts("<p>Before</p><table><caption>Cap</caption><tr><td>Cell<img src='a'/></td></tr></table><p>After</p>")
-            == ["Before", "After"])
+        #expect(
+            try texts(
+                "<p>Before</p><table><caption>Cap</caption><tr><td>Cell<img src='a'/></td></tr></table><p>After</p>"
+            )
+                == ["Before", "After"])
     }
 
     @Test(arguments: [
@@ -258,8 +266,9 @@ struct TextExtractorTests {
     }
 
     @Test func aPageNumberDoesNotSplitTheTextAroundIt() throws {
-        #expect(try texts("<div>A long <div class='pagenum'>3</div> sentence.</div>")
-            == ["A long sentence."])
+        #expect(
+            try texts("<div>A long <div class='pagenum'>3</div> sentence.</div>")
+                == ["A long sentence."])
     }
 
     @Test(arguments: ["page", "pagenumbering", "title-page"])
@@ -270,7 +279,8 @@ struct TextExtractorTests {
     // MARK: Hidden content
 
     @Test func aPageNumberHiddenBesideItsMarkerLeavesNoText() throws {
-        let marker = "<span aria-labelledby='pg' epub:type='pagebreak' id='page' role='doc-pagebreak'/>"
+        let marker =
+            "<span aria-labelledby='pg' epub:type='pagebreak' id='page' role='doc-pagebreak'/>"
             + "<span hidden='hidden' id='pg'>2</span>"
         let html = "<p>\(marker)First words and \(marker)more.</p>"
         #expect(try texts(html) == ["First words and more."])
@@ -313,7 +323,8 @@ struct TextExtractorTests {
     @Test(arguments: ["1", " 12 "])
     func aCalloutDrawnAsATinyNumberedPictureLeavesNothing(number: String) throws {
         let callout = "<img src='n.png' alt='\(number)' width='12' height='12'/>"
-        let html = "<pre>send(); <a href='#c' id='co'>\(callout)</a></pre><dl><dt>\(callout)</dt><dd>Why.</dd></dl>"
+        let html =
+            "<pre>send(); <a href='#c' id='co'>\(callout)</a></pre><dl><dt>\(callout)</dt><dd>Why.</dd></dl>"
         #expect(try texts(html) == ["send();", "Why."])
         // Like any left-out content at a paragraph's end, the id falls to the next one.
         #expect(try anchors(html) == ["co": 1])
@@ -348,8 +359,9 @@ struct TextExtractorTests {
     // MARK: Tolerance and whitespace
 
     @Test func messyMarkupParsesCleanly() throws {
-        #expect(try texts("<div><p>  One&nbsp;&nbsp;two \n\t three  <p><b>Four<p>&nbsp;</p>")
-            == ["One two three", "Four"])
+        #expect(
+            try texts("<div><p>  One&nbsp;&nbsp;two \n\t three  <p><b>Four<p>&nbsp;</p>")
+                == ["One two three", "Four"])
     }
 
     @Test(arguments: ["", "<html><body></body></html>", "<p> </p><div><br/></div>"])
@@ -360,8 +372,10 @@ struct TextExtractorTests {
     // MARK: Emphasis
 
     @Test func italicAndBoldSurvive() throws {
-        let paragraph = try #require(try paragraphs(
-            "<p>A 🐭 <i>very small</i> and <strong><em>bold</em></strong> <b>mouse</b>.</p>").first)
+        let paragraph = try #require(
+            try paragraphs(
+                "<p>A 🐭 <i>very small</i> and <strong><em>bold</em></strong> <b>mouse</b>.</p>"
+            ).first)
         #expect(paragraph.text == "A 🐭 very small and bold mouse.")
         #expect(emphasised(paragraph, .italic) == ["very small", "bold"])
         #expect(emphasised(paragraph, .bold) == ["bold mouse"])
@@ -382,13 +396,15 @@ struct TextExtractorTests {
     // MARK: Anchors
 
     @Test func idsOnBlocksPointAtTheirParagraph() throws {
-        #expect(try anchors("<body id='top'><p id='a'>A</p>loose<div id='b'><p id='c'>C</p></div></body>")
-            == ["top": 0, "a": 0, "b": 2, "c": 2])
+        #expect(
+            try anchors("<body id='top'><p id='a'>A</p>loose<div id='b'><p id='c'>C</p></div></body>")
+                == ["top": 0, "a": 0, "b": 2, "c": 2])
     }
 
     @Test func idsInsideABlockPointAtThatParagraph() throws {
-        #expect(try anchors("<p>Zero</p><p>One <span id='s'>two</span> <a id='e'/>three</p>")
-            == ["s": 1, "e": 1])
+        #expect(
+            try anchors("<p>Zero</p><p>One <span id='s'>two</span> <a id='e'/>three</p>")
+                == ["s": 1, "e": 1])
     }
 
     @Test func idsBetweenBlocksPointAtTheNextParagraph() throws {
@@ -402,7 +418,8 @@ struct TextExtractorTests {
     }
 
     @Test func idsOnSkippedContentAreKept() throws {
-        let html = "<p>Zero</p><table id='t'><tr><td id='cell'>x</td></tr></table><p>One<sup id='m'><a id='r' href='#n'>1</a></sup> two</p>"
+        let html =
+            "<p>Zero</p><table id='t'><tr><td id='cell'>x</td></tr></table><p>One<sup id='m'><a id='r' href='#n'>1</a></sup> two</p>"
         #expect(try anchors(html) == ["t": 1, "cell": 1, "m": 1, "r": 1])
     }
 

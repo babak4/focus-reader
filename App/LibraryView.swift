@@ -129,7 +129,8 @@ struct NoticeBanner: View {
             // The shadow is the box's alone, or the words would cast their own.
             .background(
                 shape.fill(Color(nsColor: palette.panel))
-                    .shadow(color: .black.opacity(0.2), radius: 8, y: 3))
+                    .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
+            )
             .overlay(shape.strokeBorder(Color(nsColor: palette.line)))
             .padding(.horizontal, 20)
     }

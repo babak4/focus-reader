@@ -28,8 +28,8 @@ func splitSentences(_ text: String) -> (words: [Word], sentences: [Range<Int>]) 
             nextBreak += 1
         }
         guard crossedBreak, index > 0,
-              !endsWithAbbreviation(string.substring(with: words[index - 1].range)),
-              !startsLowercase(string.substring(with: words[index].range))
+            !endsWithAbbreviation(string.substring(with: words[index - 1].range)),
+            !startsLowercase(string.substring(with: words[index].range))
         else { continue }
         sentences.append(start..<index)
         start = index

@@ -45,8 +45,9 @@ private func readBook(_ data: Data, fileName: String, maxTextSize: Int) throws -
     // Without a usable contents list, the chapters are all there is to list.
     if toc.isEmpty {
         toc = chapters.enumerated().map { index, chapter in
-            TOCEntry(title: chapter.title, depth: 0,
-                     position: Position(chapter: index, paragraph: 0, word: 0))
+            TOCEntry(
+                title: chapter.title, depth: 0,
+                position: Position(chapter: index, paragraph: 0, word: 0))
         }
     }
     let id = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
@@ -148,9 +149,9 @@ private func decodeText(_ data: Data) -> String {
 /// The encoding named by an XML declaration or an HTML `meta` element.
 private func declaredEncoding(_ data: Data) -> String.Encoding? {
     guard let head = String(data: data.prefix(4096), encoding: .isoLatin1),
-          let match = head.firstMatch(
-              of: /<(?:\?xml\s[^>]*?encoding|meta\s[^>]*?charset)\s*=\s*["']?([A-Za-z0-9._:\-]+)/
-                  .ignoresCase())
+        let match = head.firstMatch(
+            of: /<(?:\?xml\s[^>]*?encoding|meta\s[^>]*?charset)\s*=\s*["']?([A-Za-z0-9._:\-]+)/
+                .ignoresCase())
     else { return nil }
     let name = match.1.lowercased()
     // A declaration that reads as ASCII cannot be in a wider encoding, whatever it says.
@@ -166,22 +167,22 @@ private func parseXML(_ text: String) throws -> Document {
     try SwiftSoup.parse(text, "", Parser.xmlParser())
 }
 
-private extension Element {
+extension Element {
     /// The tag name without its namespace prefix.
-    var localName: Substring {
+    fileprivate var localName: Substring {
         tagName().split(separator: ":").last ?? ""
     }
 
-    func descendants(_ name: String) throws -> [Element] {
+    fileprivate func descendants(_ name: String) throws -> [Element] {
         try getAllElements().array().filter { $0.localName == name }
     }
 
-    func childElements(_ name: String) -> [Element] {
+    fileprivate func childElements(_ name: String) -> [Element] {
         children().array().filter { $0.localName == name }
     }
 
     /// The space-separated values of an attribute.
-    func tokens(_ attribute: String) throws -> [Substring] {
+    fileprivate func tokens(_ attribute: String) throws -> [Substring] {
         try attr(attribute).split(whereSeparator: \.isWhitespace)
     }
 }
@@ -207,7 +208,7 @@ private struct Package {
             throw ImportError.notAnEPUB
         }
         guard let rootfile = try parseXML(files.text(container)).descendants("rootfile").first,
-              let path = try files.link(rootfile.attr("full-path"), from: "")?.file
+            let path = try files.link(rootfile.attr("full-path"), from: "")?.file
         else { throw ImportError.damaged }
 
         let document = try parseXML(files.text(path))
@@ -228,7 +229,8 @@ private struct Package {
         }
         self.manifest = manifest
         navFile = manifest.first { $0.properties.contains("nav") }?.file
-        ncxFile = try byID[spineElement?.attr("toc") ?? ""]?.file
+        ncxFile =
+            try byID[spineElement?.attr("toc") ?? ""]?.file
             ?? manifest.first { $0.mediaType == "application/x-dtbncx+xml" }?.file
         let name = try document.descendants("metadata").first?.descendants("title").first?.text()
         title = name?.isEmpty == false ? name : nil
@@ -307,9 +309,10 @@ private func linkedFiles(_ entries: [ContentsEntry]) -> Set<String> {
 private func readNav(_ files: BookFiles, _ file: String) throws -> [ContentsEntry] {
     let navs = try SwiftSoup.parse(files.text(file)).select("nav").array()
     // A nav of another type lists pages or landmarks.
-    let contents = try navs.first {
-        try $0.tokens("epub:type").contains("toc") || $0.tokens("role").contains("doc-toc")
-    } ?? navs.first { !$0.hasAttr("epub:type") }
+    let contents =
+        try navs.first {
+            try $0.tokens("epub:type").contains("toc") || $0.tokens("role").contains("doc-toc")
+        } ?? navs.first { !$0.hasAttr("epub:type") }
 
     func entries(_ list: Element) throws -> [ContentsEntry] {
         try list.children().array().filter { $0.tagName() == "li" }.map { item in
@@ -361,7 +364,8 @@ private struct BookText {
 /// Reads the spine. Items marked as outside the reading order are left out unless the
 /// contents list links to them.
 private func readText(_ files: BookFiles, _ package: Package, linked: Set<String>) throws
-    -> BookText {
+    -> BookText
+{
     var text = BookText()
     for (item, linear) in package.spine
     where linear || item.file.map(linked.contains) == true {
@@ -420,7 +424,8 @@ private func chapterStarts(_ mark: Mark) -> [(start: Int, title: String)] {
 /// Cuts the text into chapters, and returns the index of each one's first paragraph.
 /// With no starts from the contents list, each file is a chapter.
 private func divide(_ text: BookText, at marked: [(start: Int, title: String)], bookTitle: String)
-    -> (chapters: [Chapter], starts: [Int]) {
+    -> (chapters: [Chapter], starts: [Int])
+{
     let end = text.paragraphs.count
     var titles: [Int: String] = [:]
     if marked.isEmpty {
@@ -451,7 +456,8 @@ private func tocEntries(_ marks: [Mark], depth: Int, chapterStarts: [Int]) -> [T
     marks.flatMap { mark in
         var entries: [TOCEntry] = []
         if let start = mark.start, !mark.title.isEmpty,
-           let chapter = chapterStarts.lastIndex(where: { $0 <= start }) {
+            let chapter = chapterStarts.lastIndex(where: { $0 <= start })
+        {
             let position = Position(
                 chapter: chapter, paragraph: start - chapterStarts[chapter], word: 0)
             entries.append(TOCEntry(title: mark.title, depth: depth, position: position))

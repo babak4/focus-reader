@@ -82,7 +82,8 @@ private struct ParagraphBuilder {
         noteAnchor(element)
 
         if try skippedTags.contains(tag) || isFootnoteBody(element)
-            || isFootnoteMarker(element, tag: tag) {
+            || isFootnoteMarker(element, tag: tag)
+        {
             try noteAnchors(inside: element)
             return
         }
@@ -167,7 +168,8 @@ private struct ParagraphBuilder {
     /// Marks the text from `start` to the end, extending a range that stopped just before it.
     private mutating func emphasise(_ kind: Emphasis, from start: Int, joining previousEnd: Int) {
         if let index = emphasis.lastIndex(where: { $0.1 == kind }),
-           NSMaxRange(emphasis[index].0) >= previousEnd {
+            NSMaxRange(emphasis[index].0) >= previousEnd
+        {
             emphasis[index].0.length = length - emphasis[index].0.location
         } else {
             emphasis.append((NSRange(location: start, length: length - start), kind))
@@ -199,8 +201,9 @@ private struct ParagraphBuilder {
     /// Ends the current paragraph, if it has anything in it.
     private mutating func flush() {
         if !text.isEmpty {
-            paragraphs.append(Paragraph(
-                kind: headingDepth > 0 ? .heading : .text, text: text, emphasis: emphasis))
+            paragraphs.append(
+                Paragraph(
+                    kind: headingDepth > 0 ? .heading : .text, text: text, emphasis: emphasis))
         }
         for _ in 0..<images {
             appendImageNote()
@@ -256,14 +259,16 @@ private func isPageNumber(_ element: Element) throws -> Bool {
 /// or a link set in superscript.
 private func isFootnoteMarker(_ element: Element, tag: String) throws -> Bool {
     if try values(of: "epub:type", on: element).contains("noteref")
-        || values(of: "role", on: element).contains("doc-noteref") {
+        || values(of: "role", on: element).contains("doc-noteref")
+    {
         return true
     }
     if ["a", "span", "sup"].contains(tag), noteMarkerClasses.contains(where: element.hasClass) {
         return true
     }
     if tag == "a", element.hasAttr("href"),
-       try element.text().wholeMatch(of: /\s*\[\s*([0-9]+|[*†‡§‖¶#]+)\s*\]\s*/) != nil {
+        try element.text().wholeMatch(of: /\s*\[\s*([0-9]+|[*†‡§‖¶#]+)\s*\]\s*/) != nil
+    {
         return true
     }
     let partner: String

@@ -122,8 +122,9 @@ public final class SpeechPacer: Pacer {
         guard let word = current.words.first(where: { NSMaxRange(words[$0].range) > location })
         else { return }
         // Some words really are that long, and their range stays within them.
-        guard range.length <= longestWordRange
-            || range.length <= NSMaxRange(words[word].range) - location
+        guard
+            range.length <= longestWordRange
+                || range.length <= NSMaxRange(words[word].range) - location
         else { return }
         show(word)
     }

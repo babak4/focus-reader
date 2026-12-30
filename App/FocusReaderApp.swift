@@ -7,10 +7,10 @@ struct FocusReaderApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     #if DEBUG
-    init() {
-        // Or a launch argument's value is taken for a file to open, and no window appears.
-        UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])
-    }
+        init() {
+            // Or a launch argument's value is taken for a file to open, and no window appears.
+            UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])
+        }
     #endif
 
     var body: some Scene {
@@ -44,13 +44,13 @@ private struct FileCommands: Commands {
 /// One model, engine and pacer for the life of the app, so that no synthesizer is ever let go.
 @MainActor private let model: AppModel = {
     #if DEBUG
-    // Debug runs never touch the reader's own settings, and automated ones make no sound.
-    let options = DebugOptions(ProcessInfo.processInfo.arguments)
-    if options.isDebugRun {
-        return AppModel(
-            directory: options.storage,
-            engine: options.isAutomated ? SilentEngine() : SystemSpeechEngine())
-    }
+        // Debug runs never touch the reader's own settings, and automated ones make no sound.
+        let options = DebugOptions(ProcessInfo.processInfo.arguments)
+        if options.isDebugRun {
+            return AppModel(
+                directory: options.storage,
+                engine: options.isAutomated ? SilentEngine() : SystemSpeechEngine())
+        }
     #endif
     return AppModel(
         directory: .applicationSupportDirectory.appending(path: "FocusReader"),
@@ -99,8 +99,9 @@ private struct RootView: View {
             .onChange(of: model.current?.session.voiceOn) { _, voiceOn in
                 if let voiceOn { model.storage.settings.voiceOn = voiceOn }
             }
-            .onReceive(NotificationCenter.default.publisher(
-                for: NSApplication.didBecomeActiveNotification)
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: NSApplication.didBecomeActiveNotification)
             ) { _ in model.findMissing() }
             .background(ReadingWindow(model: model))
             .onAppear(perform: start)
@@ -130,7 +131,7 @@ private struct RootView: View {
         started = true
         model.findMissing()
         #if DEBUG
-        DebugOptions(ProcessInfo.processInfo.arguments).run(model)
+            DebugOptions(ProcessInfo.processInfo.arguments).run(model)
         #endif
     }
 }

@@ -16,8 +16,10 @@ struct EPUBFixture {
         /// The whole file, when the bytes themselves matter.
         var data: Data?
 
-        init(_ name: String, _ body: String = "", linear: Bool = true, inSpine: Bool = true,
-             data: Data? = nil) {
+        init(
+            _ name: String, _ body: String = "", linear: Bool = true, inSpine: Bool = true,
+            data: Data? = nil
+        ) {
             self.name = name
             self.body = body
             self.linear = linear
@@ -57,7 +59,8 @@ struct EPUBFixture {
 
     func data() throws -> Data {
         var all: [String: Data] = [
-            "META-INF/container.xml": Data("""
+            "META-INF/container.xml": Data(
+                """
                 <?xml version="1.0"?>
                 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
                   <rootfiles>
@@ -71,12 +74,16 @@ struct EPUBFixture {
             all["OEBPS/Text/\(document.name)"] = document.data ?? Data(xhtml(document.body).utf8)
         }
         if let nav {
-            all["OEBPS/nav.xhtml"] = Data(xhtml("""
-                <nav epub:type="toc"><h1>Contents</h1>\(list(nav))</nav>
-                """).utf8)
+            all["OEBPS/nav.xhtml"] = Data(
+                xhtml(
+                    """
+                    <nav epub:type="toc"><h1>Contents</h1>\(list(nav))</nav>
+                    """
+                ).utf8)
         }
         if let ncx {
-            all["OEBPS/toc.ncx"] = Data("""
+            all["OEBPS/toc.ncx"] = Data(
+                """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
                   <docTitle><text>Ignored</text></docTitle>
@@ -94,8 +101,10 @@ struct EPUBFixture {
         return archive.data!
     }
 
-    private func add(_ path: String, _ contents: Data, to archive: Archive,
-                     compression: CompressionMethod) throws {
+    private func add(
+        _ path: String, _ contents: Data, to archive: Archive,
+        compression: CompressionMethod
+    ) throws {
         try archive.addEntry(
             with: path, type: .file, uncompressedSize: Int64(contents.count),
             compressionMethod: compression
@@ -117,7 +126,8 @@ struct EPUBFixture {
             }
         }
         if nav != nil {
-            manifest.append("""
+            manifest.append(
+                """
                 <item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/>
                 """)
         }
@@ -149,7 +159,8 @@ struct EPUBFixture {
 
     private func list(_ entries: [Entry]) -> String {
         let items = entries.map { entry in
-            let label = entry.href.map { #"<a href="\#(escaped($0))">\#(escaped(entry.title))</a>"# }
+            let label =
+                entry.href.map { #"<a href="\#(escaped($0))">\#(escaped(entry.title))</a>"# }
                 ?? "<span>\(escaped(entry.title))</span>"
             return "<li>\(label)\(entry.children.isEmpty ? "" : list(entry.children))</li>"
         }

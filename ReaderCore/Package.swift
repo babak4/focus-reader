@@ -5,7 +5,7 @@ let package = Package(
     name: "ReaderCore",
     platforms: [.macOS(.v26)],
     products: [
-        .library(name: "ReaderCore", targets: ["ReaderCore"]),
+        .library(name: "ReaderCore", targets: ["ReaderCore"])
     ],
     dependencies: [
         .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.19"),
