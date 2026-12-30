@@ -7,6 +7,12 @@ following the voice. It works offline, with the voices that come with macOS.
 It opens DRM-free EPUB 2 and EPUB 3 books. Pictures are noted and tables and footnotes are left
 out. English only.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/reading-dark.png">
+  <img src="docs/images/reading-light.png" width="720"
+    alt="Four lines of a paragraph. The current sentence is bright, its first word is highlighted and the rest is dimmed.">
+</picture>
+
 ## Why
 
 Focus Reader is for people who lose focus and drift when reading long pages. It shows very little
