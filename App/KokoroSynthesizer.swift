@@ -8,6 +8,8 @@ import Synchronization
 
 /// How much freed memory MLX keeps to use again. Left alone it grew to 11 GB.
 private let cacheLimit = 64 << 20
+/// How long quitting waits for work under way, so that a stuck GPU cannot keep the app open.
+private let closeLimit = DispatchTimeInterval.seconds(10)
 
 /// A sentence as sound, and when each word of the text it was made from is heard.
 struct KokoroSpeech: Sendable {
@@ -36,11 +38,13 @@ actor KokoroSynthesizer {
         self.voiceURL = voiceURL
     }
 
-    /// Returns once no work is under way, and lets no more start. The process crashes if it ends
-    /// while MLX is at work.
+    /// Lets no more work start, and waits for any under way, up to `closeLimit`. The process
+    /// crashes if it ends while MLX is at work.
     nonisolated func close() {
         closed.store(true, ordering: .relaxed)
-        queue.sync {}
+        let finished = DispatchSemaphore(value: 0)
+        queue.async { finished.signal() }
+        _ = finished.wait(timeout: .now() + closeLimit)
     }
 
     private func checkStillWanted() throws {

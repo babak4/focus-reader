@@ -68,10 +68,12 @@ final class KokoroSpeechEngine: SpeechEngine {
         voiceURL: @escaping @Sendable (String) -> URL = { KokoroVoiceStore.voiceURL(key: $0) }
     ) {
         synthesizer = KokoroSynthesizer(modelURL: modelURL, voiceURL: voiceURL)
-        // Quitting waits for the sentence being made, a few seconds at most.
+        // Quitting falls silent, then waits for the sentence being made. The token is not kept, as
+        // the observer is wanted for as long as the app runs.
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
-        ) { [synthesizer] _ in
+        ) { [weak self, synthesizer] _ in
+            MainActor.assumeIsolated { self?.stop() }
             synthesizer.close()
         }
     }
@@ -91,7 +93,9 @@ final class KokoroSpeechEngine: SpeechEngine {
             return
         }
         let ready = takeEarly(Request(text: text, voiceID: voiceID, speed: speed))
-        watch(for: synthesisLimit, message: "Speech did not start.")
+        // And as long again as the text takes to say, at ten characters a second at 1x.
+        let limit = synthesisLimit + .seconds(Double(text.utf16.count) / (10 * speed))
+        watch(for: limit, message: "Speech did not start.")
         synthesis = Task { [weak self, synthesizer] in
             do {
                 var speech: KokoroSpeech?
@@ -226,8 +230,7 @@ final class KokoroSpeechEngine: SpeechEngine {
             let format = AVAudioFormat(
                 standardFormatWithSampleRate: KokoroSpeech.sampleRate, channels: 1),
             let buffer = AVAudioPCMBuffer(
-                pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count - first)),
-            let (_, player) = openOutput(format)
+                pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count - first))
         else {
             fail(soundMessage)
             return false
@@ -236,6 +239,11 @@ final class KokoroSpeechEngine: SpeechEngine {
         samples.withUnsafeBufferPointer {
             buffer.floatChannelData![0].update(
                 from: $0.baseAddress! + first, count: samples.count - first)
+        }
+        // Opened last, as the system may stop the engine at any time.
+        guard let (engine, player) = openOutput(format) else {
+            fail(soundMessage)
+            return false
         }
         // A player left running would count its time from the sentence before.
         player.stop()
@@ -246,6 +254,11 @@ final class KokoroSpeechEngine: SpeechEngine {
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) {
             @Sendable [weak self, run] _ in
             Task { @MainActor in self?.played(run, id: id) }
+        }
+        // Playing on a stopped engine raises an exception that cannot be caught.
+        guard engine.isRunning else {
+            fail(soundMessage)
+            return false
         }
         player.play()
         let length = Double(samples.count - first) / KokoroSpeech.sampleRate
@@ -271,6 +284,8 @@ final class KokoroSpeechEngine: SpeechEngine {
         }
         guard let (engine, player) = audio, hasOutput(engine) else { return nil }
         if !engine.isRunning {
+            // The mixer keeps an old output's format unless connected again.
+            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: nil)
             do { try engine.start() } catch { return nil }
         }
         return (engine, player)
@@ -287,11 +302,6 @@ final class KokoroSpeechEngine: SpeechEngine {
         guard let audio else { return }
         audio.player.stop()
         audio.engine.stop()
-        // The mixer keeps the old output's format unless connected again.
-        if hasOutput(audio.engine) {
-            audio.engine.connect(
-                audio.engine.mainMixerNode, to: audio.engine.outputNode, format: nil)
-        }
         if let playback { _ = play(from: playback.reached) }
     }
 
