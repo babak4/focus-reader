@@ -142,8 +142,12 @@ Mac. Its files are not part of the app. To install the model and 11 English voic
 ```
 
 It downloads about 333 MB from huggingface.co into
-`~/Library/Application Support/FocusReader/Kokoro`, and checks each file. Running it again fetches
-only what is missing or damaged, which is also what to do if the app says Kokoro's files are.
+`~/Library/Application Support/FocusReader/Kokoro`, and checks each file. Kokoro support also makes
+the app itself about 40 MB larger.
+
+If the app says Kokoro's files are missing or damaged, run the script again: it fetches only those of
+its own files that need it. A damaged voice that you added yourself is not one of them, so download
+that one again.
 
 Then open **Aa** and pick a voice marked (Kokoro), such as Heart (Kokoro), under Voice. There is no
 need to restart the app. Apple's voices stay the default.
@@ -168,7 +172,8 @@ To remove the model and the voices the script installed:
 ./scripts/install-kokoro.sh --uninstall
 ```
 
-Voices you added yourself are kept, and named. The app then goes back to Apple's voices.
+Voices you added yourself are kept, and named. The app goes back to Apple's voices the next time you
+open **Aa** or the app.
 
 ## Development
 

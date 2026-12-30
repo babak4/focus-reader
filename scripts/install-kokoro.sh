@@ -33,9 +33,23 @@ fail() {
     exit 1
 }
 
+# The list of files to fetch is split at tabs and line ends.
+case "$folder" in
+    *$'\t'* | *$'\n'*) fail "KOKORO_DIR must not contain tabs or line ends." ;;
+    /*) ;;
+    *) fail "KOKORO_DIR must be an absolute path, not $folder" ;;
+esac
+
 # Whether the file is there and whole.
 matches() {
     [ -f "$1" ] && [ "$(shasum -a 256 < "$1" | cut -d ' ' -f 1)" = "$2" ]
+}
+
+# A folder in a file's place would take the download inside it.
+check_target() {
+    if [ -e "$1" ] && [ ! -f "$1" ]; then
+        fail "$1 is in the way: it is not a file. Move it elsewhere and run this again."
+    fi
 }
 
 uninstall() {
@@ -51,16 +65,27 @@ uninstall() {
     done <<< "$voices"
     for dir in "$folder/voices" "$folder"; do
         [ -d "$dir" ] || continue
+        # A link is the reader's own, and so is what it leads to.
+        [ ! -L "$dir" ] || continue
         # Finder's own file would keep an otherwise empty folder.
         if [ "$(ls -A "$dir")" = ".DS_Store" ]; then rm "$dir/.DS_Store"; fi
         rmdir "$dir" 2> /dev/null || true
     done
-    if [ -e "$folder" ]; then
-        echo "Removed Kokoro's model and voices. Kept these, which this script did not install:"
-        find "$folder" ! -type d ! -name .DS_Store
-    else
+    if [ ! -e "$folder" ]; then
         echo "Removed Kokoro's model and voices, and $folder"
+        return
     fi
+    echo "Removed Kokoro's model and voices."
+    local kept
+    # -L looks through links, so that what is behind them is named.
+    kept=$(find -L "$folder" ! -type d ! -name .DS_Store) || true
+    if [ -n "$kept" ]; then
+        echo "Kept these, which this script did not install:"
+        echo "$kept"
+    fi
+    for dir in "$folder" "$folder/voices"; do
+        if [ -L "$dir" ]; then echo "Left the link $dir, which this script did not make."; fi
+    done
 }
 
 # Downloads to a name the app does not look at, and moves it into place only once it has been checked,
@@ -84,12 +109,14 @@ install() {
     local wanted="" count=0 bytes=0
     while read -r key sum; do
         [ -n "$key" ] || continue
+        check_target "$folder/voices/$key.npy"
         matches "$folder/voices/$key.npy" "$sum" && continue
         wanted+="$voices_url/$key.npy"$'\t'"$folder/voices/$key.npy"$'\t'"$sum"$'\n'
         count=$((count + 1))
         bytes=$((bytes + voice_size))
     done <<< "$voices"
     # The model goes last, as the app offers the voices once it is there.
+    check_target "$folder/$model"
     if ! matches "$folder/$model" "$model_sum"; then
         wanted+="$model_url/$model"$'\t'"$folder/$model"$'\t'"$model_sum"$'\n'
         count=$((count + 1))

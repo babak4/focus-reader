@@ -59,7 +59,7 @@ a timer. Stale callbacks must stay harmless, and each layer guards itself: the s
 (it can be ignored); synthesizers are never released (a late report can crash); watchdogs turn silence into
 a visible error.
 
-**Kokoro.** `HybridSpeechEngine` sends `kokoro.*` voices to `KokoroSpeechEngine`, which works only with files
+**Kokoro.** `HybridSpeechEngine` (in ReaderCore, so that it is tested) sends `kokoro.*` voices to `KokoroSpeechEngine`, which works only with files
 `scripts/install-kokoro.sh` or the reader put in Application Support. Not to be simplified away:
 - `project.yml` pins exact versions and embeds `KokoroSwift`, a dynamic library. `make project` copies
   ReaderCore's `Package.resolved` into the generated project, or Xcode's pins and the tests' never agree.
