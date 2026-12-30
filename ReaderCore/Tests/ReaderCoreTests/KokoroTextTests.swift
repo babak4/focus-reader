@@ -24,6 +24,9 @@ private func halfTexts(_ text: String) -> [String] {
     ("It cost $3.50 then.", "It cost 3 dollars 50 then."),
     ("£1.25 and €2.00", "1 pound 25 and 2 euros"),
     ("$3.05 or £0.09", "3 dollars 5 or 0 pounds 9"),
+    ("a $5 million-dollar deal", "a 5 million-dollar deal"),
+    ("a $3.5 million-dollar deal", "a 3 point 5 million-dollar deal"),
+    ("a £5 hundred thousand-pound house", "a 5 hundred thousand-pound house"),
     ("$3.5 million", "3 point 5 million dollars"),
     ("$3.50 million", "3 point 5 0 million dollars"),
     ("£1 Billion, €20 thousand.", "1 Billion pounds, 20 thousand euros."),
@@ -46,6 +49,9 @@ func textIsRewrittenForKokoro(source: String, expected: String) {
     "The 1st, 11th, 12th, 13th, 19th, 20th, 111th and 120th.",
     "He paid $5, £20 and 1,000 in 1999 — “naïve café”, © (12-14).",
     "100 % sure",
+    // Full-width and Arabic-Indic digits.
+    "$3.０５, ３.５, ５%, ２１st and $５ million",
+    "$3.٠٥, ٣.٥, ٥%, ٢١st and $٥ million",
 ])
 func textKokoroReadsWellIsLeftAlone(source: String) {
     #expect(spoken(source) == source)
@@ -112,6 +118,10 @@ func onlyLatinLettersAndDigitsAreSpeech(source: String, expected: Bool) {
     #expect(halfTexts("one two three—four five six") == ["one two three—", "four five six"])
     #expect(halfTexts("“one two,” three four") == ["“one two,”", " three four"])
     #expect(halfTexts("(one two;) three four") == ["(one two;)", " three four"])
+    #expect(halfTexts("one two—” three four") == ["one two—”", " three four"])
+    #expect(halfTexts("one two—\" three four") == ["one two—\"", " three four"])
+    // A straight quote with a word after it opens, so it goes with that word.
+    #expect(halfTexts("one two—\"three four\"") == ["one two—", "\"three four\""])
     // Not inside a number, and not far from the middle.
     #expect(halfTexts("aaaa bbbb 1,000 cccc dddd") == ["aaaa bbbb ", "1,000 cccc dddd"])
     #expect(halfTexts("a, bbbb cccc dddd eeee") == ["a, bbbb cccc ", "dddd eeee"])

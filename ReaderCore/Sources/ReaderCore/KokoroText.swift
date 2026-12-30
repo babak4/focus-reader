@@ -89,10 +89,10 @@ private struct Rule: Sendable {
 }
 
 /// A whole number, with or without commas between the thousands.
-private let number = #"(?:\d{1,3}(?:,\d{3})+|\d+)"#
+private let number = #"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)"#
 
 /// A number is not taken from the middle of a version, a date, a time or a longer number.
-private let numberStart = #"(?<![\d.:]|\d,)"#
+private let numberStart = #"(?<![0-9.:]|[0-9],)"#
 
 private let currencies = ["$": "dollar", "£": "pound", "€": "euro"]
 
@@ -108,30 +108,33 @@ private let tensWords = [
 private let rules: [Rule] = [
     // Money in millions and the like, where the unit is said last.
     Rule(
-        #"([$£€])("# + number + #")(?:\.(\d+))?((?:\s+(?i:hundred|thousand|million|billion|trillion)\b)+)"#
+        #"([$£€])("# + number + #")(?:\.([0-9]+))?((?:\s+(?i:hundred|thousand|million|billion|trillion)\b)+)"#
     ) { match, text in
         var amount = text.substring(with: match.range(at: 2))
         if match.range(at: 3).location != NSNotFound {
             amount += " point " + spacedDigits(text.substring(with: match.range(at: 3)))
         }
         let magnitude = text.substring(with: match.range(at: 4))
+        // "a $5 million-dollar deal" already names the unit.
+        let next = text.substring(from: NSMaxRange(match.range)).first
+        if next == "-" || next == "‐" { return amount + magnitude }
         return "\(amount)\(magnitude) \(currencies[text.substring(with: match.range(at: 1))]!)s"
     },
     // Money with cents, which is otherwise silent.
-    Rule(#"([$£€])("# + number + #")\.(\d\d)(?!\d|\.\d)"#) { match, text in
+    Rule(#"([$£€])("# + number + #")\.([0-9][0-9])(?![0-9]|\.[0-9])"#) { match, text in
         let whole = text.substring(with: match.range(at: 2))
         let cents = text.substring(with: match.range(at: 3))
         let unit = currencies[text.substring(with: match.range(at: 1))]!
         let amount = "\(whole) \(unit)\(whole == "1" ? "" : "s")"
         // A leading zero would be read out.
-        return cents == "00" ? amount : "\(amount) \(Int(cents)!)"
+        return cents == "00" ? amount : "\(amount) \(Int(cents) ?? 0)"
     },
     // Decimals, which are otherwise silent.
-    Rule(numberStart + "(" + number + #")\.(\d+)(?!\d|\.\d)"#) { match, text in
+    Rule(numberStart + "(" + number + #")\.([0-9]+)(?![0-9]|\.[0-9])"#) { match, text in
         let whole = text.substring(with: match.range(at: 1))
         return "\(whole) point \(spacedDigits(text.substring(with: match.range(at: 2))))"
     },
-    Rule(#"(?<=\d)%"#) { _, _ in " percent" },
+    Rule(#"(?<=[0-9])%"#) { _, _ in " percent" },
     Rule("&") { match, text in
         func isJoined(_ location: Int) -> Bool {
             guard location >= 0, location < text.length else { return false }
@@ -176,12 +179,20 @@ public func halves(of text: String) -> (NSRange, NSRange)? {
     func distance(_ index: String.Index) -> Int { abs(offset(index) * 2 - length) }
     func isNearMiddle(_ index: String.Index) -> Bool { middleHalf.contains(offset(index)) }
     func followsSpace(_ index: String.Index) -> Bool { text[text.index(before: index)].isWhitespace }
+    /// Whether a quote or bracket at this place ends what is before it.
+    func closes(_ index: String.Index) -> Bool {
+        if "”’)]}".contains(text[index]) { return true }
+        // A straight quote may also open, unless a space or nothing follows it.
+        let after = text.index(after: index)
+        return "\"'".contains(text[index]) && (after == text.endIndex || text[after].isWhitespace)
+    }
     func followsPunctuation(_ index: String.Index) -> Bool {
         // Closing quotes and brackets stay with the punctuation before them.
+        if closes(index) { return false }
         let before = text[..<index]
         guard let last = before.last(where: { !"\"'”’)]}".contains($0) }) else { return false }
-        // A comma or colon with no space after it is inside a number or a time.
-        if last == "—" && before.last == last { return true }
+        // A dash needs no space after it. A comma or colon without one is inside a number or a time.
+        if last == "—", let previous = before.last, "—”’)]}".contains(previous) { return true }
         return ";:,—".contains(last) && text[index].isWhitespace
     }
     let places: [(String.Index) -> Bool] = [
