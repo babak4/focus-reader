@@ -24,10 +24,16 @@ public struct Settings: Codable, Equatable, Sendable {
     public var linesAbove = 1
     public var linesBelow = 2
     public var waitAfterParagraph = false
-    public var voiceOn = false
+    public var voiceOn = true
     public var voiceID: String?
 
     public init() {}
+
+    /// Nil is None: reading aloud goes off, and the voice is kept for when it comes back on.
+    public mutating func chooseVoice(_ id: String?) {
+        voiceOn = id != nil
+        if let id { voiceID = id }
+    }
 
     /// Each field that is missing or unreadable keeps its default, so that a file written by
     /// another version still counts.

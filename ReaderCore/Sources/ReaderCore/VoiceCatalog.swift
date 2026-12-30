@@ -21,6 +21,7 @@ public let failedVoiceSuffixes: Set<String> = ["en-IE.Moira"]
 /// Starts the identifier of every Kokoro voice, "kokoro.<language>.<key>".
 public let kokoroVoicePrefix = "kokoro."
 
+private let georgeID = kokoroVoicePrefix + "en-GB.bm_george"
 private let kokoroLabel = " (Kokoro)"
 private let systemVoicePrefix = "com.apple.voice."
 private let qualityLabels = [2: "Enhanced", 3: "Premium"]
@@ -52,10 +53,12 @@ public func usableVoices(_ all: [VoiceInfo], excluded: Set<String>) -> [VoiceInf
     return named.sorted { order($0) < order($1) }
 }
 
-/// An Apple voice before any Kokoro one, whatever their qualities: Kokoro needs downloaded files
-/// and far more of the Mac, so it is for the reader to choose. Then the best quality, the
-/// system's region (such as "GB") and Samantha.
+/// Kokoro's George where it is installed. Otherwise an Apple voice before any Kokoro one,
+/// whatever their qualities: Kokoro needs downloaded files and far more of the Mac, so any other
+/// Kokoro voice is for the reader to choose. Then the best quality, the system's region (such as
+/// "GB") and Samantha.
 public func defaultVoice(_ usable: [VoiceInfo], region: String) -> VoiceInfo? {
+    if let george = usable.first(where: { $0.id == georgeID }) { return george }
     func rank(_ voice: VoiceInfo) -> (Int, Int, Int, Int) {
         (
             isKokoro(voice) ? 0 : 1,

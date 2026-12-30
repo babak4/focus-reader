@@ -131,17 +131,26 @@ struct VoiceCatalogTests {
         #expect(list.map(\.id).prefix(2) == [apple.id, neural.id])
     }
 
+    @Test func georgeIsTheDefaultWhereInstalled() {
+        let george = kokoro("George", "bm_george", "en-GB")
+        let premium = voice("Zoe", quality: 3, kind: "premium")
+        let list = usable([kokoro("Heart", "af_heart"), george, samantha, premium])
+
+        #expect(defaultVoice(list, region: "US")?.id == george.id)
+        #expect(resolveVoice(saved: samantha.id, usable: list, region: "US")?.id == samantha.id)
+    }
+
     @Test func anyApplesVoiceIsTheDefaultOverABetterKokoroOne() {
-        let list = usable([kokoro("George", "bm_george", "en-GB", quality: 3), samantha])
+        let list = usable([kokoro("Heart", "af_heart", quality: 3), samantha])
 
         #expect(defaultVoice(list, region: "GB")?.id == samantha.id)
     }
 
     @Test func aKokoroVoiceIsTheDefaultOnlyWhenThereIsNoApplesVoice() {
-        let george = kokoro("George", "bm_george", "en-GB")
-        let list = usable([kokoro("Heart", "af_heart"), george, voice("Moira", "en-IE")])
+        let emma = kokoro("Emma", "bf_emma", "en-GB")
+        let list = usable([kokoro("Heart", "af_heart"), emma, voice("Moira", "en-IE")])
 
-        #expect(defaultVoice(list, region: "GB")?.id == george.id)
+        #expect(defaultVoice(list, region: "GB")?.id == emma.id)
     }
 
     @Test func aSavedKokoroVoiceIsKeptUntilItIsRemoved() {

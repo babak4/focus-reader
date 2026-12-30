@@ -78,7 +78,7 @@ private func at(_ chapter: Int, _ paragraph: Int, _ word: Int) -> Position {
         #expect(settings.linesAbove == 1)
         #expect(settings.linesBelow == 2)
         #expect(!settings.waitAfterParagraph)
-        #expect(!settings.voiceOn)
+        #expect(settings.voiceOn)
         #expect(settings.voiceID == nil)
         #expect(folder.storage().recents.isEmpty)
     }
@@ -108,6 +108,23 @@ private func at(_ chapter: Int, _ paragraph: Int, _ word: Int) -> Position {
         #expect(reloaded.recents[0].title == "Title")
         #expect(reloaded.recents[0].place == at(1, 0, 1))
         #expect(try reloaded.opened(book(), at: folder.file("a.epub")) == at(1, 0, 1))
+    }
+
+    @Test func choosingNoneKeepsTheVoiceForLater() {
+        var settings = Settings()
+
+        settings.chooseVoice("voice")
+        #expect(settings.voiceOn && settings.voiceID == "voice")
+
+        settings.chooseVoice(nil)
+        #expect(!settings.voiceOn && settings.voiceID == "voice")
+    }
+
+    @Test func readingAloudSavedAsOffStaysOff() throws {
+        let folder = try Folder()
+        try folder.put(#"{"voiceOn": false}"#, in: "settings.json")
+
+        #expect(!folder.storage().settings.voiceOn)
     }
 
     @Test func aBookOpensAtItsStartTheFirstTime() throws {
