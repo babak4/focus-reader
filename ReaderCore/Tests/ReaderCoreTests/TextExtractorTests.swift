@@ -1,0 +1,216 @@
+import Foundation
+import Testing
+
+@testable import ReaderCore
+
+struct TextExtractorTests {
+    private func paragraphs(_ html: String) throws -> [Paragraph] {
+        try extractParagraphs(html: html).paragraphs
+    }
+
+    private func texts(_ html: String) throws -> [String] {
+        try paragraphs(html).map(\.text)
+    }
+
+    private func anchors(_ html: String) throws -> [String: Int] {
+        try extractParagraphs(html: html).anchors
+    }
+
+    private func emphasised(_ paragraph: Paragraph, _ emphasis: Emphasis) -> [String] {
+        paragraph.emphasis
+            .filter { $0.1 == emphasis }
+            .map { (paragraph.text as NSString).substring(with: $0.0) }
+    }
+
+    // MARK: Paragraphs
+
+    @Test func eachBlockBecomesOneParagraph() throws {
+        let result = try paragraphs("""
+            <h1>Title</h1>
+            <p>A paragraph.</p>
+            <ul><li>First item</li><li>Second item</li></ul>
+            <blockquote><p>Quoted.</p></blockquote>
+            <div class="poem">
+              <div class="stanza"><span>Roses are red,<br/></span><span>violets are blue.<br/></span></div>
+              <div class="stanza"><span>Second verse.</span></div>
+            </div>
+            <h6>Small heading</h6>
+            """)
+        #expect(result.map(\.text) == [
+            "Title", "A paragraph.", "First item", "Second item", "Quoted.",
+            "Roses are red, violets are blue.", "Second verse.", "Small heading",
+        ])
+        #expect(result.map(\.kind) == [
+            .heading, .text, .text, .text, .text, .text, .text, .heading,
+        ])
+    }
+
+    @Test func blocksInsideAHeadingAreHeadings() throws {
+        let result = try paragraphs("<h2><div>Chapter 1</div><div>The River</div></h2><p>Text</p>")
+        #expect(result.map(\.kind) == [.heading, .heading, .text])
+    }
+
+    @Test func paragraphsCarryWordsAndSentences() throws {
+        let paragraph = try #require(try paragraphs("<p>Mr. Smith left. He ran.</p>").first)
+        #expect(paragraph.words.count == 5)
+        #expect(paragraph.sentences == [0..<3, 3..<5])
+    }
+
+    @Test func bareTextIsNeverLost() throws {
+        #expect(try texts("<div>Before<p>Inside</p>After</div>Loose <span>end</span>")
+            == ["Before", "Inside", "After", "Loose end"])
+    }
+
+    // MARK: Line breaks
+
+    @Test func twoBreaksSplitAParagraph() throws {
+        #expect(try texts("<div>One<br/><br/>Two</div>") == ["One", "Two"])
+        #expect(try texts("<div>One<br> \n <br>Two<br><br><br>Three</div>") == ["One", "Two", "Three"])
+        #expect(try texts("<p><i>One<br/></i><br/>Two</p>") == ["One", "Two"])
+    }
+
+    @Test func oneBreakIsASpace() throws {
+        #expect(try texts("<p>One<br/>Two<br/>Three</p>") == ["One Two Three"])
+    }
+
+    // MARK: Images
+
+    @Test func anImageBecomesANote() throws {
+        let note = try #require(try paragraphs("<img src='a.png' alt='A toad'/>").first)
+        #expect(note.kind == .imageNote)
+        #expect(note.text == "image skipped")
+        #expect(note.words.isEmpty)
+        #expect(note.sentences.isEmpty)
+    }
+
+    @Test func anImageInsideTextFollowsThatText() throws {
+        #expect(try texts("<p>Before <img src='a.png'/> after.</p><p>Next</p>")
+            == ["Before after.", "image skipped", "Next"])
+    }
+
+    @Test(arguments: [
+        "<svg xmlns='http://www.w3.org/2000/svg'><title>Cover</title><image xlink:href='c.jpg'/></svg>",
+        "<div><svg viewBox='0 0 1 1'><image width='1' xlink:href='c.jpg'></image></svg></div>",
+    ])
+    func anSVGWrappedImageBecomesANote(html: String) throws {
+        #expect(try texts(html + "<p>Text</p>") == ["image skipped", "Text"])
+    }
+
+    @Test func aDrawingWithoutAnImageLeavesNothing() throws {
+        #expect(try texts("<p>Text</p><svg><text>label</text></svg>") == ["Text"])
+    }
+
+    // MARK: Skipped content
+
+    @Test func headScriptsAndStylesContributeNoText() throws {
+        let html = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <!DOCTYPE html>
+            <html xmlns="http://www.w3.org/1999/xhtml">
+            <head><title>Book title</title><style>p { color: red }</style><script>var a;</script></head>
+            <body><!-- a comment --><script>var b;</script><style>i {}</style><p>Text</p></body>
+            </html>
+            """
+        #expect(try texts(html) == ["Text"])
+    }
+
+    @Test(arguments: ["<title/>", "<script src='a.js'/>", "<style/>"])
+    func aSelfClosedElementInTheHeadDoesNotSwallowTheText(element: String) throws {
+        #expect(try texts("<html><head>\(element)</head><body><p>Text</p></body></html>") == ["Text"])
+    }
+
+    @Test func tablesLeaveNoText() throws {
+        #expect(try texts("<p>Before</p><table><caption>Cap</caption><tr><td>Cell<img src='a'/></td></tr></table><p>After</p>")
+            == ["Before", "After"])
+    }
+
+    @Test(arguments: [
+        "<a epub:type='noteref' href='#n1'>1</a>",
+        "<a role='doc-noteref' href='#n1'>1</a>",
+        "<sup><a href='#n1'>1</a></sup>",
+        "<sup>[<a href='#n1'>1</a>]</sup>",
+        "<a href='#n1'><sup>1</sup></a>",
+        "<a href='#n1'><sup>*</sup></a>",
+    ])
+    func footnoteMarkersLeaveNoText(marker: String) throws {
+        #expect(try texts("<p>A claim\(marker). More.</p>") == ["A claim. More."])
+    }
+
+    @Test(arguments: [
+        ("<p>The 4<sup>th</sup> day</p>", "The 4th day"),
+        ("<p>See <a href='#a'>the 1<sup>st</sup> part</a>.</p>", "See the 1st part."),
+        ("<p>See <a href='#a'>chapter two</a>.</p>", "See chapter two."),
+    ])
+    func ordinarySuperscriptsAndLinksStay(html: String, text: String) throws {
+        #expect(try texts(html) == [text])
+    }
+
+    // MARK: Tolerance and whitespace
+
+    @Test func messyMarkupParsesCleanly() throws {
+        #expect(try texts("<div><p>  One&nbsp;&nbsp;two \n\t three  <p><b>Four<p>&nbsp;</p>")
+            == ["One two three", "Four"])
+    }
+
+    @Test(arguments: ["", "<html><body></body></html>", "<p> </p><div><br/></div>"])
+    func emptyDocumentsHaveNoParagraphs(html: String) throws {
+        #expect(try paragraphs(html).isEmpty)
+    }
+
+    // MARK: Emphasis
+
+    @Test func italicAndBoldSurvive() throws {
+        let paragraph = try #require(try paragraphs(
+            "<p>A 🐭 <i>very small</i> and <strong><em>bold</em></strong> <b>mouse</b>.</p>").first)
+        #expect(paragraph.text == "A 🐭 very small and bold mouse.")
+        #expect(emphasised(paragraph, .italic) == ["very small", "bold"])
+        #expect(emphasised(paragraph, .bold) == ["bold mouse"])
+    }
+
+    @Test func emphasisExcludesSurroundingSpace() throws {
+        let paragraph = try #require(try paragraphs("<p>a<i> b </i>c</p>").first)
+        #expect(paragraph.text == "a b c")
+        #expect(emphasised(paragraph, .italic) == ["b"])
+    }
+
+    @Test func emphasisCarriesAcrossASplit() throws {
+        let result = try paragraphs("<p><i>One<br/><br/>Two</i> three</p>")
+        #expect(result.map(\.text) == ["One", "Two three"])
+        #expect(result.map { emphasised($0, .italic) } == [["One"], ["Two"]])
+    }
+
+    // MARK: Anchors
+
+    @Test func idsOnBlocksPointAtTheirParagraph() throws {
+        #expect(try anchors("<body id='top'><p id='a'>A</p>loose<div id='b'><p id='c'>C</p></div></body>")
+            == ["top": 0, "a": 0, "b": 2, "c": 2])
+    }
+
+    @Test func idsInsideABlockPointAtThatParagraph() throws {
+        #expect(try anchors("<p>Zero</p><p>One <span id='s'>two</span> <a id='e'/>three</p>")
+            == ["s": 1, "e": 1])
+    }
+
+    @Test func idsBetweenBlocksPointAtTheNextParagraph() throws {
+        let html = "<p>Zero</p><a id='a'></a><div id='w'></div><a id='x'/><p>One</p><div id='d'/><p>Two</p>"
+        #expect(try texts(html) == ["Zero", "One", "Two"])
+        #expect(try anchors(html) == ["a": 1, "w": 1, "x": 1, "d": 2])
+    }
+
+    @Test func idsAfterASplitPointAtTheNewParagraph() throws {
+        #expect(try anchors("<div>One<br/><br/><a id='a'></a>Two</div>") == ["a": 1])
+    }
+
+    @Test func idsOnSkippedContentAreKept() throws {
+        let html = "<p>Zero</p><table id='t'><tr><td id='cell'>x</td></tr></table><p>One<sup id='m'><a id='r' href='#n'>1</a></sup> two</p>"
+        #expect(try anchors(html) == ["t": 1, "cell": 1, "m": 1, "r": 1])
+    }
+
+    @Test func idsOnImagesPointAtTheNote() throws {
+        #expect(try anchors("<p>Zero</p><p id='p'><img id='i' src='a'/></p><p>Two</p>") == ["p": 1, "i": 1])
+    }
+
+    @Test func anIdAfterTheLastParagraphPointsPastTheEnd() throws {
+        #expect(try anchors("<p>Zero</p><a id='end'></a>") == ["end": 1])
+    }
+}
