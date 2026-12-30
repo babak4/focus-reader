@@ -23,6 +23,11 @@ private func halfTexts(_ text: String) -> [String] {
     ("Pi is 3.14.", "Pi is 3 point 1 4."),
     ("It cost $3.50 then.", "It cost 3 dollars 50 then."),
     ("£1.25 and €2.00", "1 pound 25 and 2 euros"),
+    ("$3.05 or £0.09", "3 dollars 5 or 0 pounds 9"),
+    ("$3.5 million", "3 point 5 million dollars"),
+    ("$3.50 million", "3 point 5 0 million dollars"),
+    ("£1 Billion, €20 thousand.", "1 Billion pounds, 20 thousand euros."),
+    ("$1,200 trillion or $5 hundred thousand", "1,200 trillion dollars or 5 hundred thousand dollars"),
     ("$1,234.50 or $1.00", "1,234 dollars 50 or 1 dollar"),
     ("Up 3.5% or 40%.", "Up 3 point 5 percent or 40 percent."),
     ("rock & roll at AT&T", "rock and roll at AT and T"),
@@ -63,6 +68,14 @@ func textKokoroReadsWellIsLeftAlone(source: String) {
     #expect(source(of: "cost 3 doll", in: sentence) == "cost $3.50")
 }
 
+@Test func anAmountAndItsMagnitudeAreOneReplacement() {
+    let sentence = "Over $3.5 million now"
+    for part in ["3", "point", "million", "dollars"] {
+        #expect(source(of: part, in: sentence) == "$3.5 million")
+    }
+    #expect(source(of: "now", in: sentence) == "now")
+}
+
 @Test func wordsAroundReplacementsKeepTheirPlace() {
     #expect(source(of: "T", in: "AT&T now") == "T")
     #expect(source(of: "and", in: "AT&T now") == "&")
@@ -97,6 +110,8 @@ func onlyLatinLettersAndDigitsAreSpeech(source: String, expected: Bool) {
 @Test func textIsHalvedAtPunctuationNearTheMiddle() {
     #expect(halfTexts("one two three, four five six") == ["one two three,", " four five six"])
     #expect(halfTexts("one two three—four five six") == ["one two three—", "four five six"])
+    #expect(halfTexts("“one two,” three four") == ["“one two,”", " three four"])
+    #expect(halfTexts("(one two;) three four") == ["(one two;)", " three four"])
     // Not inside a number, and not far from the middle.
     #expect(halfTexts("aaaa bbbb 1,000 cccc dddd") == ["aaaa bbbb ", "1,000 cccc dddd"])
     #expect(halfTexts("a, bbbb cccc dddd eeee") == ["a, bbbb cccc ", "dddd eeee"])

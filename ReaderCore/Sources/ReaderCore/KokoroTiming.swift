@@ -20,11 +20,11 @@ public func wordTimings(
     for sentence: String, tokens: [TimedToken], totalDuration: TimeInterval
 ) -> [(time: TimeInterval, range: NSRange)] {
     let ranges = splitSentences(sentence).words.map(\.range)
-    var starts = tokenStarts(of: ranges, in: sentence, tokens: tokens)
+    let duration = max(0, totalDuration)
+    var starts = tokenStarts(of: ranges, in: sentence, tokens: tokens, duration: duration)
     // Tokens that match less than half of the words are not to be trusted for any of them.
     if starts.count * 2 < ranges.count { starts = [:] }
 
-    let duration = max(0, totalDuration)
     let timed = starts.keys.sorted()
     var timings: [(time: TimeInterval, range: NSRange)] = []
     var before = (location: 0, time: 0.0)
@@ -49,40 +49,83 @@ public func wordTimings(
     return timings
 }
 
+/// A token put at one place in the sentence, after those of the placement before it.
+private struct Placement {
+    let token: Int
+    /// Where it is among the characters other than whitespace.
+    let at: Range<Int>
+    /// How good the chain of placements ending with this one is.
+    let score: Double
+    let previous: Int?
+}
+
 /// The time of the first token found in each word, by word index.
 private func tokenStarts(
-    of words: [NSRange], in sentence: String, tokens: [TimedToken]
+    of words: [NSRange], in sentence: String, tokens: [TimedToken], duration: TimeInterval
 ) -> [Int: TimeInterval] {
     // Both sides are compared without whitespace, so that only the characters have to agree.
     let source = comparable(sentence)
-    let spoken = tokens.map { comparable($0.text).map(\.unit) }
-    // The characters the two have in common, in order. Unlike a search from the last match, this
-    // finds its place again after any number of missing or unfamiliar tokens.
-    let changes = spoken.flatMap { $0 }.difference(from: source.map(\.unit))
-    var removed: Set<Int> = []
-    var inserted: Set<Int> = []
-    for change in changes {
-        switch change {
-        case .remove(let offset, _, _): removed.insert(offset)
-        case .insert(let offset, _, _): inserted.insert(offset)
+    let units = source.map(\.unit)
+    let length = Double(sentence.utf16.count)
+
+    func splitsWord(before index: Int) -> Bool {
+        index > 0 && index < source.count && source[index - 1].location + 1 == source[index].location
+            && isLetterOrDigit(units[index - 1]) && isLetterOrDigit(units[index])
+    }
+
+    // Tokens are placed whole and in order, so that one is never spelled out of the letters of
+    // several words. Of all such placements the best covers the most characters, then cuts into the
+    // fewest words, then puts each token nearest to where its time says it should be.
+    var placements: [Placement] = []
+    /// The best placement ending at or before each place.
+    var best = [Int?](repeating: nil, count: source.count + 1)
+    func score(_ placement: Int?) -> Double {
+        placement.map { placements[$0].score } ?? 0
+    }
+    for (token, timed) in tokens.enumerated() {
+        let wanted = comparable(timed.text).map(\.unit)
+        guard !wanted.isEmpty, wanted.count <= units.count else { continue }
+        let share = duration > 0 ? timed.start / duration : 0
+        // All are worked out before any is offered, so that a token is not placed twice.
+        var found: [Placement] = []
+        for start in 0...units.count - wanted.count
+        where units[start..<start + wanted.count].elementsEqual(wanted) {
+            let end = start + wanted.count
+            let cuts = (splitsWord(before: start) ? 1 : 0) + (splitsWord(before: end) ? 1 : 0)
+            let distance = abs(Double(source[start].location) / length - share)
+            let value = Double(wanted.count) * 1_000_000 - Double(cuts) * 1_000 - distance
+            found.append(
+                Placement(
+                    token: token, at: start..<end, score: score(best[start]) + value,
+                    previous: best[start]))
+        }
+        guard let first = found.first else { continue }
+        for placement in found {
+            if placement.score > score(best[placement.at.upperBound]) {
+                best[placement.at.upperBound] = placements.count
+            }
+            placements.append(placement)
+        }
+        for end in first.at.upperBound..<source.count where score(best[end]) > score(best[end + 1]) {
+            best[end + 1] = best[end]
         }
     }
-    var kept = source.indices.filter { !removed.contains($0) }.makeIterator()
 
     var starts: [Int: TimeInterval] = [:]
-    var offset = 0
-    var word = 0
-    for (token, units) in zip(tokens, spoken) {
-        let found = (offset..<offset + units.count).compactMap { inserted.contains($0) ? nil : kept.next() }
-        offset += units.count
-        // Letters matched here and there are chance, so a token counts only if it is found whole.
-        guard let first = found.first, let last = found.last, found.count == units.count,
-            last - first == units.count - 1
-        else { continue }
-        while NSMaxRange(words[word]) <= source[first].location { word += 1 }
-        if starts[word] == nil { starts[word] = token.start }
+    var next = best[source.count]
+    var word = words.count - 1
+    // From the last back to the first, so that the earliest token of a word is the one kept.
+    while let index = next {
+        let placement = placements[index]
+        while words[word].location > source[placement.at.lowerBound].location { word -= 1 }
+        starts[word] = tokens[placement.token].start
+        next = placement.previous
     }
     return starts
+}
+
+private func isLetterOrDigit(_ unit: UInt16) -> Bool {
+    Unicode.Scalar(unit).map(CharacterSet.alphanumerics.contains) ?? false
 }
 
 /// The UTF-16 units other than whitespace, with where each was, and curly quotes made straight.

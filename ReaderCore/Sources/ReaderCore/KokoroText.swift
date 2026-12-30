@@ -26,9 +26,11 @@ public struct KokoroText: Sendable, Equatable {
         var spoken = ""
         var changes: [Change] = []
         var copied = 0
-        // Where two rules want the same text, the one starting first has it.
-        for edit in edits.sorted(by: { $0.range.location < $1.range.location })
-        where edit.range.location >= copied {
+        // Where two rules want the same text, the one starting first has it, or else the longer.
+        let inOrder = edits.sorted {
+            ($0.range.location, -$0.range.length) < ($1.range.location, -$1.range.length)
+        }
+        for edit in inOrder where edit.range.location >= copied {
             spoken += text.substring(with: NSRange(location: copied, length: edit.range.location - copied))
             let range = NSRange(location: spoken.utf16.count, length: edit.replacement.utf16.count)
             changes.append(Change(source: edit.range, spoken: range))
@@ -94,23 +96,40 @@ private let numberStart = #"(?<![\d.:]|\d,)"#
 
 private let currencies = ["$": "dollar", "£": "pound", "€": "euro"]
 
+/// The digits after a decimal point are said one at a time.
+private func spacedDigits(_ digits: String) -> String {
+    digits.map(String.init).joined(separator: " ")
+}
+
 private let tensWords = [
     "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
 ]
 
 private let rules: [Rule] = [
+    // Money in millions and the like, where the unit is said last.
+    Rule(
+        #"([$£€])("# + number + #")(?:\.(\d+))?((?:\s+(?i:hundred|thousand|million|billion|trillion)\b)+)"#
+    ) { match, text in
+        var amount = text.substring(with: match.range(at: 2))
+        if match.range(at: 3).location != NSNotFound {
+            amount += " point " + spacedDigits(text.substring(with: match.range(at: 3)))
+        }
+        let magnitude = text.substring(with: match.range(at: 4))
+        return "\(amount)\(magnitude) \(currencies[text.substring(with: match.range(at: 1))]!)s"
+    },
     // Money with cents, which is otherwise silent.
     Rule(#"([$£€])("# + number + #")\.(\d\d)(?!\d|\.\d)"#) { match, text in
         let whole = text.substring(with: match.range(at: 2))
         let cents = text.substring(with: match.range(at: 3))
         let unit = currencies[text.substring(with: match.range(at: 1))]!
         let amount = "\(whole) \(unit)\(whole == "1" ? "" : "s")"
-        return cents == "00" ? amount : "\(amount) \(cents)"
+        // A leading zero would be read out.
+        return cents == "00" ? amount : "\(amount) \(Int(cents)!)"
     },
     // Decimals, which are otherwise silent.
     Rule(numberStart + "(" + number + #")\.(\d+)(?!\d|\.\d)"#) { match, text in
-        let digits = text.substring(with: match.range(at: 2)).map(String.init)
-        return "\(text.substring(with: match.range(at: 1))) point \(digits.joined(separator: " "))"
+        let whole = text.substring(with: match.range(at: 1))
+        return "\(whole) point \(spacedDigits(text.substring(with: match.range(at: 2))))"
     },
     Rule(#"(?<=\d)%"#) { _, _ in " percent" },
     Rule("&") { match, text in
@@ -158,9 +177,12 @@ public func halves(of text: String) -> (NSRange, NSRange)? {
     func isNearMiddle(_ index: String.Index) -> Bool { middleHalf.contains(offset(index)) }
     func followsSpace(_ index: String.Index) -> Bool { text[text.index(before: index)].isWhitespace }
     func followsPunctuation(_ index: String.Index) -> Bool {
-        let last = text[text.index(before: index)]
+        // Closing quotes and brackets stay with the punctuation before them.
+        let before = text[..<index]
+        guard let last = before.last(where: { !"\"'”’)]}".contains($0) }) else { return false }
         // A comma or colon with no space after it is inside a number or a time.
-        return last == "—" || (";:,".contains(last) && text[index].isWhitespace)
+        if last == "—" && before.last == last { return true }
+        return ";:,—".contains(last) && text[index].isWhitespace
     }
     let places: [(String.Index) -> Bool] = [
         { isNearMiddle($0) && followsPunctuation($0) },

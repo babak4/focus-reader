@@ -89,6 +89,52 @@ private let quotedTokens = [
     #expect(zip(timings, timings.dropFirst()).allSatisfy { $0.time < $1.time })
 }
 
+@Test func aTokenIsNotSpelledOutOfOtherWordsLetters() {
+    let first = [token("that", 2, 3), token("he", 4, 5), token("came", 5, 6)]
+    let one = wordTimings(for: "at that time he came", tokens: first, totalDuration: 6)
+    #expect(one.map(\.time)[1] == 2)
+    #expect(one.map(\.time).suffix(2) == [4, 5])
+
+    let second = [token("and", 3, 4), token("a", 4, 5), token("man", 5, 6)]
+    let two = wordTimings(for: "an ant and a man", tokens: second, totalDuration: 6)
+    #expect(two.map(\.time).suffix(3) == [3, 4, 5])
+}
+
+@Test func missingTokensNeverMoveTheOtherWords() {
+    let sentence = "At that time the man and an ant sat on a mat, so he came to see what the matter was."
+    let parts = sentence.replacing(",", with: " ,").replacing(".", with: " .").split(separator: " ")
+        .map(String.init)
+    let tokens = parts.enumerated().map { token($1, Double($0), Double($0) + 1) }
+    let all = wordTimings(for: sentence, tokens: tokens, totalDuration: Double(parts.count))
+    let texts = words(all, of: sentence).map { $0.lowercased() }
+    for first in tokens.indices {
+        for second in first..<tokens.count {
+            let kept = tokens.indices.filter { $0 != first && $0 != second }.map { tokens[$0] }
+            let timings = wordTimings(for: sentence, tokens: kept, totalDuration: Double(parts.count))
+            for (word, timing) in timings.enumerated()
+            where texts.count(where: { $0 == texts[word] }) == 1
+                && kept.contains(where: { $0.start == all[word].time })
+            {
+                #expect(timing.time == all[word].time, "\(texts[word]) without \(first), \(second)")
+            }
+        }
+    }
+}
+
+@Test func aRepeatedWordGoesWhereItsTimeSuggests() {
+    let early = [token("so", 0, 1), token("no", 1, 2), token("go", 3, 4)]
+    let late = [token("so", 0, 1), token("no", 6, 7), token("go", 8, 9)]
+    let sentence = "so no and no go"
+    #expect(wordTimings(for: sentence, tokens: early, totalDuration: 4)[1].time == 1)
+    #expect(wordTimings(for: sentence, tokens: late, totalDuration: 9)[3].time == 6)
+}
+
+@Test(arguments: [(4.5, [0.0, 1, 3.5]), (9.0, [0.0, 2, 7]), (18.0, [0.0, 4, 14])])
+func theFallbackSharesWhateverTheAudioLasts(duration: Double, expected: [Double]) {
+    let timings = wordTimings(for: "a bbbb cc", tokens: [], totalDuration: duration)
+    #expect(isClose(timings.map(\.time), expected))
+}
+
 @Test func aTokenTheSentenceDoesNotHoldIsPassedOver() {
     let tokens = [token("aa", 1, 2), token("zebra", 2, 3), token("bb", 3, 4), token("cc", 4, 5)]
     let timings = wordTimings(for: "aa bb cc", tokens: tokens, totalDuration: 5)
