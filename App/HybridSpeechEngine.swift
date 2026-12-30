@@ -26,6 +26,12 @@ final class HybridSpeechEngine: SpeechEngine {
         active?.stop()
     }
 
+    /// Apple's voices start at once, so only Kokoro's are made early.
+    func prefetch(_ text: String, voiceID: String, speed: Double) {
+        guard voiceID.hasPrefix(kokoroVoicePrefix) else { return }
+        kokoro.prefetch(text, voiceID: voiceID, speed: speed)
+    }
+
     /// Passes on what an engine reports while it is the active one.
     private func forwarding<Engine: SpeechEngine>(_ engine: Engine) -> Engine {
         engine.onStart = { [weak self, weak engine] id in

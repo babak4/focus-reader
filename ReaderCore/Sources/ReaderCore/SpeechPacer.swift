@@ -14,6 +14,12 @@ import Foundation
     func speak(_ text: String, id: Int, voiceID: String, speed: Double)
     /// Silences at once.
     func stop()
+    /// Text likely to be asked for next, which an engine slow to make its sound can get ready.
+    func prefetch(_ text: String, voiceID: String, speed: Double)
+}
+
+extension SpeechEngine {
+    public func prefetch(_ text: String, voiceID: String, speed: Double) {}
 }
 
 public let noVoiceMessage = "No voice is available. You can download one in System Settings."
@@ -98,20 +104,39 @@ public final class SpeechPacer: Pacer {
             onFailure?(noVoiceMessage)
             return
         }
+        let (words, text) = sentence(of: paragraph, fromWord: first)
+        lastID += 1
+        current = Utterance(id: lastID, paragraph: paragraph, words: words)
+        engine.speak(text, id: lastID, voiceID: voiceID, speed: speed)
+    }
+
+    /// The words from `first` to the end of its sentence, and the text that says them.
+    private func sentence(
+        of paragraph: Paragraph, fromWord first: Int
+    ) -> (words: Range<Int>, text: String) {
         let end = paragraph.sentences.first { $0.contains(first) }!.upperBound
         let from = paragraph.words[first].range.location
         let length = NSMaxRange(paragraph.words[end - 1].range) - from
         let text = (paragraph.text as NSString)
             .substring(with: NSRange(location: from, length: length))
-        lastID += 1
-        current = Utterance(id: lastID, paragraph: paragraph, words: first..<end)
-        engine.speak(text, id: lastID, voiceID: voiceID, speed: speed)
+        return (first..<end, text)
     }
 
     /// The first word is shown now; the voice reports it noticeably late.
     private func started(_ id: Int) {
         guard let current, current.id == id else { return }
         show(current.words.lowerBound)
+        prefetchNext(after: id)
+    }
+
+    /// Asks for the sentence after this one now, so that it can follow without a gap.
+    private func prefetchNext(after id: Int) {
+        // Showing the first word may have stopped or replaced the utterance.
+        guard let current, current.id == id,
+            current.words.upperBound < current.paragraph.words.count
+        else { return }
+        let next = sentence(of: current.paragraph, fromWord: current.words.upperBound)
+        engine.prefetch(next.text, voiceID: voiceID, speed: speed)
     }
 
     private func reached(_ range: NSRange, in id: Int) {

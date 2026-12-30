@@ -19,6 +19,8 @@ import Testing
 
     private(set) var spoken: [Request] = []
     private(set) var speaking = false
+    /// What was asked to be made early, and how many utterances had been asked for by then.
+    private(set) var prefetched: [(text: String, voiceID: String, speed: Double, after: Int)] = []
     /// A voice it cannot find, reported from inside `speak` as the real engine does.
     var missingVoice: String?
 
@@ -28,6 +30,10 @@ import Testing
         spoken.append(Request(text: text, id: id, voiceID: voiceID, speed: speed))
         speaking = voiceID != missingVoice
         if !speaking { onError?(id, noVoiceMessage) }
+    }
+
+    func prefetch(_ text: String, voiceID: String, speed: Double) {
+        prefetched.append((text, voiceID, speed, spoken.count))
     }
 
     func stop() {
@@ -228,6 +234,70 @@ private let paragraph = Paragraph(text: "\(first) \(second)")
         rig.engine.onRange?(rig.engine.id, NSRange(location: first.utf16.count + 1, length: 3))
 
         #expect(rig.words == [0])
+    }
+
+    @Test func theNextSentenceIsPrefetchedOnceTheCurrentOneStarts() {
+        let rig = Rig()
+        rig.pacer.start(paragraph, fromWord: 0)
+        #expect(rig.engine.prefetched.isEmpty)
+
+        rig.engine.start()
+
+        #expect(rig.engine.prefetched.map(\.text) == [second])
+        #expect(rig.engine.prefetched.map(\.after) == [1])
+    }
+
+    @Test func whatIsPrefetchedIsExactlyWhatIsSpokenNext() {
+        let third = "“So he was.”"
+        let rig = Rig()
+        rig.pacer.start(Paragraph(text: "\(first) \(second) \(third)"), fromWord: 2)
+
+        rig.engine.start()
+        rig.engine.finish()
+        rig.engine.start()
+        rig.engine.finish()
+        rig.engine.start()
+
+        #expect(rig.engine.prefetched.map(\.text) == [second, third])
+        #expect(rig.engine.spoken.dropFirst().map(\.text) == [second, third])
+        #expect(rig.engine.prefetched.map(\.voiceID) == ["voice", "voice"])
+        #expect(rig.engine.prefetched.map(\.speed) == [1.5, 1.5])
+    }
+
+    @Test func aNewVoiceOrSpeedIsPrefetchedAsItWillBeSpoken() {
+        let rig = Rig()
+        rig.pacer.start(paragraph, fromWord: 0)
+
+        rig.pacer.voiceID = "other"
+        rig.pacer.speed = 2
+        rig.engine.start()
+
+        #expect(rig.engine.prefetched.map(\.voiceID) == ["other"])
+        #expect(rig.engine.prefetched.map(\.speed) == [2])
+    }
+
+    @Test func aStartThatNoLongerCountsPrefetchesNothing() {
+        let rig = Rig()
+        rig.pacer.start(paragraph, fromWord: 0)
+        let old = rig.engine.id
+        rig.pacer.start(paragraph, fromWord: 0)
+
+        rig.engine.onStart?(old)
+        #expect(rig.engine.prefetched.isEmpty)
+
+        rig.pacer.stop()
+        rig.engine.start()
+        #expect(rig.engine.prefetched.isEmpty)
+    }
+
+    @Test func nothingIsPrefetchedWhenTheFirstWordsReportStopsTheVoice() {
+        let rig = Rig()
+        rig.pacer.onWord = { [unowned rig] _ in rig.pacer.stop() }
+        rig.pacer.start(paragraph, fromWord: 0)
+
+        rig.engine.start()
+
+        #expect(rig.engine.prefetched.isEmpty)
     }
 
     @Test func theLastSentenceEndsWithTheParagraph() {
