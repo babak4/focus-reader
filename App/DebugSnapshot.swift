@@ -8,17 +8,19 @@
     /// - `-recents`: list some books on the opening screen, the last of them with its file gone
     /// - `-open /path/book.epub`: open a file as if asked to
     /// - `-locate /path/book.epub`: offer this file for the first book whose own is gone
-    /// - `-settings`: open the settings panel
+    /// - `-settings`: open the type panel
     /// - `-storage /path/folder`: keep settings and places there, to carry them between runs
     ///
     /// And with them:
     /// - `-dark` or `-light`, `-size 30`, `-font Verdana`
     /// - `-window 900x560`
     /// - `-do key:space,click:450x500,wait:2`: act in turn; keys are space, left, right, up, down,
-    ///   esc, cmd-w, cmd-q, and aloud and quiet, which turn reading aloud on and off; clicks are from
+    ///   esc, cmd-w, cmd-q, and aloud and quiet, which turn reading aloud on and off (runs start
+    ///   aloud, so silent playback needs `key:quiet` first); clicks are from
     ///   the top left, and `popclick` is one in the other window, such as the contents list;
     ///   `drag:700x190x760x190` presses at the first point and lets go at the second;
-    ///   `voice:next` picks the next voice; `about:show` opens the About panel, and `other:show` a
+    ///   `voice:next` picks the next voice and `voice:none` picks None; `panel:type` and
+    ///   `panel:reading` press that panel's button; `about:show` opens the About panel, and `other:show` a
     ///   plain second window, which unlike a panel keeps the app running once the reader's is closed;
     ///   `front:x` keeps the window above other apps' windows, so that it is drawn while being
     ///   measured; `close` presses the window's close button; `cover:x` and `uncover:x` say the window
@@ -71,7 +73,7 @@
             {
                 model.open(URL(filePath: path), expecting: gone.id)
             }
-            if arguments.contains("-settings") { model.toggleSettings() }
+            if arguments.contains("-settings") { model.toggle(.type) }
 
             let snapshot = value("-snapshot")
             // Stays out of the Dock and leaves the keyboard with whoever has it.
@@ -148,7 +150,7 @@
             line +=
                 " | size \(s.size) wpm \(s.wpm) speed \(s.listenSpeed) lines \(s.linesAbove)/"
                 + "\(s.linesBelow) wait \(s.waitAfterParagraph) aloud \(s.voiceOn) "
-                + "panel \(model.settingsOpen)"
+                + "panel \(model.panel.map { "\($0)" } ?? "none")"
             if let notice = model.notice { line += " | \(notice.message)" }
             print(line)
             fflush(stdout)
@@ -160,14 +162,20 @@
             let parts = action.split(separator: ":").map(String.init)
             switch (parts[0], parts.last ?? "") {
             case ("key", "aloud"):
-                model.current?.session.voiceOn = true
+                model.storage.settings.voiceOn = true
             case ("key", "quiet"):
-                model.current?.session.voiceOn = false
+                model.storage.settings.voiceOn = false
+            case ("voice", "none"):
+                model.storage.settings.chooseVoice(nil)
             case ("voice", _):
                 let ids = model.voices.map(\.id)
                 if let index = ids.firstIndex(of: model.voiceID) {
-                    model.storage.settings.voiceID = ids[(index + 1) % ids.count]
+                    model.storage.settings.chooseVoice(ids[(index + 1) % ids.count])
                 }
+            case ("panel", "type"):
+                model.toggle(.type)
+            case ("panel", "reading"):
+                model.toggle(.reading)
             case ("front", _):
                 window.level = .floating
                 window.orderFrontRegardless()

@@ -22,8 +22,13 @@ struct ReaderButtonStyle: ButtonStyle {
 }
 
 struct ControlsView: View {
+    let model: AppModel
     let session: ReaderSession
     let palette: Palette
+    /// The window is narrow, and the speed slider gives up some of its length.
+    let narrow: Bool
+    /// The speed slider is taken hold of, or let go.
+    let onHoldSpeed: (Bool) -> Void
 
     var body: some View {
         HStack(spacing: 8) {
@@ -46,13 +51,9 @@ struct ControlsView: View {
                 Text("Para")
                 Image(systemName: "forward.end.fill")
             }
-            Toggle(
-                "Read aloud",
-                isOn: Binding(
-                    get: { session.voiceOn }, set: { session.voiceOn = $0 })
+            SpeedControl(
+                model: model, palette: palette, width: narrow ? 60 : 120, onHold: onHoldSpeed
             )
-            .toggleStyle(.checkbox)
-            .font(.system(size: 13))
             .padding(.leading, 10)
         }
         .fixedSize()

@@ -5,19 +5,14 @@ import SwiftUI
 
 /// How long the mouse rests during playback before the controls go.
 private let restTime: Duration = .seconds(1.5)
+/// A window narrower than this has a shorter speed slider.
+private let narrowWidth: CGFloat = 760
 
 struct ReaderView: View {
+    let model: AppModel
     let book: Book
     let session: ReaderSession
     let style: ReadingStyle
-    /// The controls stay while this is true.
-    var settingsOpen = false
-    /// The Aa button was pressed.
-    let onSettings: () -> Void
-    /// Esc was pressed, which puts the settings away.
-    let onEscape: () -> Void
-    /// The way back to the opening screen.
-    let onClose: () -> Void
 
     @State private var controlsHidden = false
     @State private var contentsOpen = false
@@ -25,6 +20,8 @@ struct ReaderView: View {
     @State private var pointer = CGPoint.zero
     @State private var pointerInside = false
     @State private var fading: Task<Void, Never>?
+    @State private var narrow = false
+    @State private var holdingSpeed = false
 
     var body: some View {
         let palette = style.palette
@@ -37,7 +34,12 @@ struct ReaderView: View {
             }
         }
         .foregroundStyle(Color(nsColor: palette.text))
-        .background(KeyCatcher(settingsOpen: settingsOpen, onKey: press))
+        .background(KeyCatcher(settingsOpen: model.panel != nil, onKey: press))
+        .onGeometryChange(for: Bool.self) {
+            $0.size.width < narrowWidth
+        } action: {
+            narrow = $0
+        }
         .onContinuousHover(coordinateSpace: .global) { phase in
             switch phase {
             case .active(let place):
@@ -51,7 +53,8 @@ struct ReaderView: View {
             }
         }
         .onChange(of: session.state, initial: true) { wake() }
-        .onChange(of: settingsOpen) { wake() }
+        .onChange(of: model.panel) { wake() }
+        .onChange(of: holdingSpeed) { wake() }
         .onChange(of: contentsOpen) {
             // The text must not run on behind the list.
             if contentsOpen { session.interrupt() } else { session.endInterruption() }
@@ -67,12 +70,16 @@ struct ReaderView: View {
             ChapterButton(book: book, session: session, isOpen: $contentsOpen)
                 .layoutPriority(1)
             Spacer(minLength: 12)
-            Button("Books", action: onClose)
+            Button("Books", action: model.closeBook)
                 .buttonStyle(.plain)
                 .padding(.trailing, 6)
                 .accessibilityLabel("Back to the books")
                 .fading(controlsHidden)
-            Button("Aa", action: onSettings)
+            Button("Aa") { model.toggle(.type) }
+                .buttonStyle(ReaderButtonStyle(palette: style.palette))
+                .accessibilityLabel("Font settings")
+                .fading(controlsHidden)
+            Button("Reading") { model.toggle(.reading) }
                 .buttonStyle(ReaderButtonStyle(palette: style.palette))
                 .accessibilityLabel("Reading settings")
                 .fading(controlsHidden)
@@ -92,8 +99,11 @@ struct ReaderView: View {
                 .lineLimit(1)
                 .frame(height: 22)
                 .accessibilityHidden(session.errorMessage == nil)
-            ControlsView(session: session, palette: style.palette)
-                .fading(controlsHidden)
+            ControlsView(
+                model: model, session: session, palette: style.palette, narrow: narrow,
+                onHoldSpeed: { holdingSpeed = $0 }
+            )
+            .fading(controlsHidden)
             ProgressBars(session: session, palette: style.palette)
                 .padding(.top, 8)
         }
@@ -108,7 +118,7 @@ struct ReaderView: View {
         case .sentenceForward: session.sentenceForward()
         case .paragraphBack: session.paragraphBack()
         case .paragraphForward: session.paragraphForward()
-        case .escape: onEscape()
+        case .escape: model.closePanel()
         }
     }
 
@@ -116,7 +126,8 @@ struct ReaderView: View {
     private func wake() {
         controlsHidden = false
         fading?.cancel()
-        guard session.state == .playing, !settingsOpen, !contentsOpen else { return }
+        guard session.state == .playing, model.panel == nil, !holdingSpeed, !contentsOpen
+        else { return }
         fading = Task {
             try? await Task.sleep(for: restTime)
             guard !Task.isCancelled else { return }

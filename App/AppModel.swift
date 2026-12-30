@@ -18,13 +18,19 @@ struct Notice {
     var other: (book: Book, url: URL)?
 }
 
+/// A panel of settings that can lie over the reading window.
+enum Panel {
+    case type, reading
+}
+
 /// Which screen is showing, the book on it, and how books come and go.
 @MainActor @Observable final class AppModel {
     let storage: Storage
     private(set) var current: OpenBook?
     private(set) var isOpening = false
     var notice: Notice?
-    private(set) var settingsOpen = false
+    /// The panel that is open; never more than one.
+    private(set) var panel: Panel?
     /// The recent books whose files cannot be found.
     private(set) var missing: Set<String> = []
     private(set) var voices: [VoiceInfo] = []
@@ -59,6 +65,9 @@ struct Notice {
         return resolveVoice(saved: storage.settings.voiceID, usable: voices, region: region)?.id
             ?? ""
     }
+
+    /// Whether the text is to be read aloud: audio is on, and there is a voice to do it.
+    var isAloud: Bool { storage.settings.voiceOn && !voiceID.isEmpty }
 
     func open(_ url: URL, expecting id: String? = nil) {
         request += 1
@@ -99,6 +108,8 @@ struct Notice {
     /// Puts a book on screen, paused.
     func present(_ book: Book, at start: Position) {
         leaveBook()
+        // A voice may have been installed or removed since the last look.
+        refreshVoices()
         let settings = storage.settings
         let scheduler = MainScheduler()
         let silent = TimerPacer(wpm: settings.wpm, scheduler: scheduler)
@@ -107,7 +118,7 @@ struct Notice {
         let session = ReaderSession(
             book: book, start: start, silent: silent, speech: speech, scheduler: scheduler)
         session.waitAfterParagraph = settings.waitAfterParagraph
-        session.voiceOn = settings.voiceOn
+        session.voiceOn = isAloud
         session.onPlaceShouldSave = { [storage] in storage.savePlace($0, bookID: book.id) }
         session.onAwakeChange = { [weak self] in self?.keepAwake($0) }
         shown += 1
@@ -124,7 +135,7 @@ struct Notice {
     func closeBook() {
         leaveBook()
         current = nil
-        settingsOpen = false
+        panel = nil
         notice = nil
         findMissing()
     }
@@ -175,15 +186,18 @@ struct Notice {
         missing = Set(storage.recents.filter { $0.fileURL == nil }.map(\.id))
     }
 
-    func toggleSettings() {
-        // A voice may have been downloaded since the last look.
-        if !settingsOpen { readVoices() }
-        settingsOpen.toggle()
-        applySettings()
+    /// Opens a panel in place of any other, or closes it if it is the one open.
+    func toggle(_ panel: Panel) {
+        self.panel = self.panel == panel ? nil : panel
     }
 
-    func closeSettings() {
-        settingsOpen = false
+    func closePanel() {
+        panel = nil
+    }
+
+    func refreshVoices() {
+        readVoices()
+        applySettings()
     }
 
     /// Brings the book on screen up to date with the settings.
@@ -193,9 +207,14 @@ struct Notice {
         current.silent.wpm = settings.wpm
         current.session.waitAfterParagraph = settings.waitAfterParagraph
         let speed = speedHeld ? nil : settings.listenSpeed
-        guard speech.use(voiceID: voiceID, speed: speed) else { return }
-        // A silent reader hears no difference, and should not be sent back.
-        if current.session.voiceOn { current.session.restartSentence() }
+        let changed = speech.use(voiceID: voiceID, speed: speed)
+        if current.session.voiceOn != isAloud {
+            // Starts the sentence again by itself, in the new voice if that changed too.
+            current.session.voiceOn = isAloud
+        } else if changed && isAloud {
+            // A silent reader hears no difference, and should not be sent back.
+            current.session.restartSentence()
+        }
     }
 
     private func keepAwake(_ need: ReaderSession.Awake?) {

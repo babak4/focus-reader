@@ -112,31 +112,27 @@ private struct RootView: View {
             // Nil, until a theme is chosen, leaves it to the system.
             .preferredColorScheme(settings.dark.map { $0 ? .dark : .light })
             .onChange(of: settings) { model.applySettings() }
-            .onChange(of: model.current?.session.voiceOn) { _, voiceOn in
-                if let voiceOn { model.storage.settings.voiceOn = voiceOn }
-            }
             .onReceive(
                 NotificationCenter.default.publisher(
                     for: NSApplication.didBecomeActiveNotification)
-            ) { _ in model.findMissing() }
+            ) { _ in
+                model.findMissing()
+                model.refreshVoices()
+            }
             .background(ReadingWindow(model: model))
             .onAppear(perform: start)
     }
 
     @ViewBuilder private func screen(_ style: ReadingStyle) -> some View {
         if let current = model.current {
-            ReaderView(
-                book: current.book, session: current.session, style: style,
-                settingsOpen: model.settingsOpen, onSettings: model.toggleSettings,
-                onEscape: model.closeSettings, onClose: model.closeBook
-            )
-            .overlay(alignment: .topTrailing) {
-                if model.settingsOpen {
-                    SettingsPanel(model: model, aloud: current.session.voiceOn, style: style)
-                        .padding(EdgeInsets(top: 40, leading: 0, bottom: 8, trailing: 20))
+            ReaderView(model: model, book: current.book, session: current.session, style: style)
+                .overlay(alignment: .topTrailing) {
+                    if let panel = model.panel {
+                        SettingsPanel(model: model, panel: panel, style: style)
+                            .padding(EdgeInsets(top: 40, leading: 0, bottom: 8, trailing: 20))
+                    }
                 }
-            }
-            .id(current.id)
+                .id(current.id)
         } else {
             LibraryView(model: model, palette: style.palette)
         }
