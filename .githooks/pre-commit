@@ -15,8 +15,8 @@ checked=('*.swift' project.yml ReaderCore/Package.resolved .swift-format .githoo
 
 loose="$(git diff --name-only -- $checked; git ls-files --others --exclude-standard -- $checked)"
 if [[ -n "$loose" ]]; then
-    print -u2 "pre-commit: these files have changes that are not staged, so the checks would not"
-    print -u2 "test what you are committing. Stage or stash them (git stash -k -u):"
+    print -u2 "pre-commit: these files have changes that are not part of this commit, so the checks would"
+    print -u2 "not test what you are committing. Include them in the commit or set them aside first:"
     print -u2 -- "$loose"
     exit 1
 fi
@@ -33,7 +33,15 @@ step() {
 
 step "lint" swift format lint --strict --recursive \
     App ReaderCore/Sources ReaderCore/Tests ReaderCore/Package.swift
+# A dependency change makes the build rewrite the pins, which the commit must then include.
+pins() { [[ ! -f ReaderCore/Package.resolved ]] || cat ReaderCore/Package.resolved; }
+before="$(pins)"
 step "unit tests" swift test --package-path ReaderCore
+if [[ "$(pins)" != "$before" ]]; then
+    print -u2 "pre-commit: the unit tests step rewrote ReaderCore/Package.resolved."
+    print -u2 "Stage that file, include it in this commit and commit again."
+    exit 1
+fi
 step "project" xcodegen generate --quiet
 step "app build" xcodebuild -project FocusReader.xcodeproj -scheme FocusReader \
     -configuration Debug -derivedDataPath build -quiet build
