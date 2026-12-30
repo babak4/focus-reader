@@ -1,0 +1,206 @@
+// One open book being read: where the reader is, and what moves them on.
+import Foundation
+import Observation
+
+private let paragraphGap: TimeInterval = 0.5
+private let noteTime: TimeInterval = 1
+private let saveInterval: TimeInterval = 5
+
+@MainActor @Observable public final class ReaderSession {
+    public enum State {
+        case paused, playing, waiting, finished
+    }
+
+    public private(set) var position: Position
+    public private(set) var state = State.paused
+    public private(set) var errorMessage: String?
+
+    public var waitAfterParagraph = false
+    /// While playing, turning this on restarts the sentence aloud and turning it off carries on
+    /// silently from the same word.
+    public var voiceOn = false {
+        didSet {
+            // In a pause between paragraphs or on a note, the next paragraph picks this up.
+            guard voiceOn != oldValue, active != nil else { return }
+            if voiceOn { position = navigator.sentenceStart(of: position) }
+            run()
+        }
+    }
+
+    /// Called with the place to reopen the book at.
+    public var onPlaceShouldSave: ((Position) -> Void)?
+
+    private let book: Book
+    private let navigator: Navigator
+    private let silent: Pacer
+    private let speech: Pacer
+    private let scheduler: Scheduler
+    /// The pacer going through the current paragraph, if one is.
+    private var active: Pacer?
+    /// Cancels the pause between paragraphs or the time on a note.
+    private var cancelDelay: (() -> Void)?
+    private var cancelSave: (() -> Void)?
+
+    public init(book: Book, start: Position, silent: Pacer, speech: Pacer, scheduler: Scheduler) {
+        let navigator = Navigator(book: book)
+        self.book = book
+        self.navigator = navigator
+        self.position = navigator.sentenceStart(of: navigator.clamp(start))
+        self.silent = silent
+        self.speech = speech
+        self.scheduler = scheduler
+        listen(to: silent)
+        listen(to: speech)
+    }
+
+    public var chapter: Chapter { book.chapters[position.chapter] }
+
+    public var paragraph: Paragraph { chapter.paragraphs[position.paragraph] }
+
+    /// The shares of the chapter and of the book that are behind the reader.
+    public var progress: (chapter: Double, book: Double) { navigator.progress(at: position) }
+
+    public func togglePlay() {
+        switch state {
+        case .playing:
+            pause()
+            return
+        case .waiting:
+            position = navigator.paragraphForward(from: position, includingNotes: true) ?? position
+        case .paused, .finished:
+            position = navigator.sentenceStart(of: position)
+        }
+        play()
+    }
+
+    public func pause() {
+        guard state == .playing else { return }
+        rest(.paused)
+    }
+
+    public func restartSentence() {
+        // With no pacer running there is no sentence under way to restart.
+        guard active != nil else { return }
+        position = navigator.sentenceStart(of: position)
+        run()
+    }
+
+    public func sentenceBack() {
+        move(to: navigator.sentenceBack(from: position))
+    }
+
+    public func sentenceForward() {
+        guard let next = navigator.sentenceForward(from: position) else { return }
+        move(to: next)
+    }
+
+    public func paragraphBack() {
+        move(to: navigator.paragraphBack(from: position))
+    }
+
+    public func paragraphForward() {
+        guard let next = navigator.paragraphForward(from: position, includingNotes: false)
+        else { return }
+        move(to: next)
+    }
+
+    public func jump(to place: Position) {
+        move(to: navigator.clamp(place))
+    }
+
+    private func move(to place: Position) {
+        position = navigator.sentenceStart(of: place)
+        switch state {
+        case .playing: run()
+        // Waiting is a stop made by playing, so a jump carries on.
+        case .waiting: play()
+        case .finished: state = .paused
+        case .paused: break
+        }
+        save()
+    }
+
+    private func play() {
+        state = .playing
+        saveLater()
+        run()
+    }
+
+    /// Goes through the paragraph from the current word.
+    private func run() {
+        halt()
+        if paragraph.words.isEmpty {
+            cancelDelay = scheduler.after(noteTime) { [weak self] in self?.paragraphEnded() }
+        } else {
+            let pacer = voiceOn ? speech : silent
+            active = pacer
+            pacer.start(paragraph, fromWord: position.word)
+        }
+    }
+
+    private func halt() {
+        cancelDelay?()
+        cancelDelay = nil
+        active?.stop()
+        active = nil
+    }
+
+    /// Ends playback in `newState`, leaving nothing running.
+    private func rest(_ newState: State) {
+        halt()
+        cancelSave?()
+        cancelSave = nil
+        state = newState
+        save()
+    }
+
+    private func paragraphEnded() {
+        halt()
+        guard let next = navigator.paragraphForward(from: position, includingNotes: true) else {
+            rest(.finished)
+            return
+        }
+        // A note's own time is all the pause it gets.
+        if paragraph.words.isEmpty {
+            advance(to: next)
+        } else if waitAfterParagraph {
+            rest(.waiting)
+        } else {
+            cancelDelay = scheduler.after(paragraphGap) { [weak self] in self?.advance(to: next) }
+        }
+    }
+
+    private func advance(to next: Position) {
+        position = next
+        run()
+    }
+
+    private func save() {
+        onPlaceShouldSave?(position)
+    }
+
+    private func saveLater() {
+        cancelSave = scheduler.after(saveInterval) { [weak self] in
+            self?.save()
+            self?.saveLater()
+        }
+    }
+
+    /// Takes a pacer's reports only while it is the one running.
+    private func listen(to pacer: Pacer) {
+        pacer.onWord = { [weak self, weak pacer] word in
+            guard let self, active === pacer else { return }
+            position.word = word
+            errorMessage = nil
+        }
+        pacer.onFinish = { [weak self, weak pacer] in
+            guard let self, active === pacer else { return }
+            paragraphEnded()
+        }
+        pacer.onFailure = { [weak self, weak pacer] message in
+            guard let self, active === pacer else { return }
+            errorMessage = message
+            rest(.paused)
+        }
+    }
+}
