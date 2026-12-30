@@ -67,7 +67,7 @@ struct SettingsPanel: View {
                 }
                 .labelsHidden()
             }
-            Text("Better voices can be downloaded in System Settings.")
+            Text(voiceHint)
                 .font(.system(size: 11))
                 .foregroundStyle(Color(nsColor: style.palette.soft))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -75,6 +75,13 @@ struct SettingsPanel: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+
+    /// Where to get more voices than those listed.
+    private var voiceHint: String {
+        model.voices.contains { $0.id.hasPrefix(kokoroVoicePrefix) }
+            ? "More voices can be downloaded in System Settings or added via Kokoro."
+            : "Better voices can be downloaded in System Settings."
     }
 
     /// The speed of whichever way of reading is on.

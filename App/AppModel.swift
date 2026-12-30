@@ -213,7 +213,9 @@ struct Notice {
     }
 
     private func readVoices() {
-        voices = usableVoices(SystemSpeechEngine.installedVoices(), excluded: failedVoiceSuffixes)
+        let installed =
+            SystemSpeechEngine.installedVoices() + KokoroVoiceStore.installedVoices()
+        voices = usableVoices(installed, excluded: failedVoiceSuffixes)
     }
 
     private func message(for error: Error) -> String {

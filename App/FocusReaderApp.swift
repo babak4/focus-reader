@@ -49,12 +49,12 @@ private struct FileCommands: Commands {
         if options.isDebugRun {
             return AppModel(
                 directory: options.storage,
-                engine: options.isAutomated ? SilentEngine() : SystemSpeechEngine())
+                engine: options.isAutomated ? SilentEngine() : HybridSpeechEngine())
         }
     #endif
     return AppModel(
         directory: .applicationSupportDirectory.appending(path: "FocusReader"),
-        engine: SystemSpeechEngine())
+        engine: HybridSpeechEngine())
 }()
 
 private final class AppDelegate: NSObject, NSApplicationDelegate {
