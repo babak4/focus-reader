@@ -88,3 +88,63 @@ It was run at rates 0.5 and 0.66, both as one utterance and as three (one per se
 2. Highlight the sentence's first word when speech starts, without waiting for its callback.
 3. Ignore a range that would move the highlight backwards or that is far longer than a word.
 4. Leave out `en-IE.Moira`.
+
+## Kokoro
+
+Run on 2026-12-30 on the same Mac (Apple M3, 16 GB, macOS 26.7), with KokoroSwift 1.0.11 and the
+files `scripts/install-kokoro.sh` installs. **Nobody has listened to it.** Everything below was
+logged from the code, muted, so it says nothing about how the voices sound. There is no gate as
+there is for Apple's voices.
+
+### Voices
+
+Speech was made with `af_heart` (American) and `bm_george` (British) only. The other nine voices the
+script installs have never been run; their files are only checked by checksum.
+
+### Highlighting
+
+Kokoro gives a start time for each token of the audio it makes, and the app moves the highlight by
+those. On a sentence with quotes, a dash, a hyphenated word, "Mr." and "$3.50" (6.25 s of audio):
+
+- 11 words gave 11 highlights, one each and in order.
+- Each was reported 20 to 40 ms after the word's start time.
+
+This compares the highlight with Kokoro's own times. Whether those times match the sound has not been
+checked.
+
+Kokoro skips or misreads some text: it was silent for "$3.50", "3.14", "%" and "&", and read "21st"
+as "first". The app rewrites these first. In the rewritten test sentences every token had phonemes.
+
+### Speed
+
+The speed is passed to Kokoro, and the pace it gives is not exact:
+
+| Speed | Audio of one sentence | Actual pace |
+|---|---|---|
+| 0.5x | 9.53 s | 0.49x |
+| 1x | 4.70 s | 1.00x |
+| 2x | 2.70 s | 1.74x |
+
+Speeds in between were not measured. The highlight uses the times of the audio being played, so it
+follows whatever the pace.
+
+### Timing
+
+- With the model loaded, speech started about 0.5 s after a 15 word sentence was asked for, and 0.7
+  to 0.9 s for a short first sentence in a new process. The first use of a new build takes several
+  seconds.
+- Between sentences, the gap from one finishing to the next starting was 0.2 to 1.3 s without
+  prefetching and under 10 ms with it, at 1x and 2x. Silence within Kokoro's audio is not counted.
+- Peak memory was about 2 to 2.4 GB.
+
+### To check by ear and hand
+
+- Each of the 11 voices speaks, and sounds right.
+- The highlight keeps with the sound at 0.5x, 1x, 1.5x and 2x, on the built-in speakers and over
+  Bluetooth.
+- Numbers, money, times, percentages, abbreviations, names and quotes are said properly.
+- Very long sentences, which are made in two parts, do not have an odd break.
+- Play, pause and the arrow keys, pressed quickly, never leave two voices or a stale highlight.
+- Changing between an Apple and a Kokoro voice mid-sentence.
+- Unplugging headphones, changing the output device, and sleeping and waking the Mac while reading.
+- Removing the Kokoro folder, then pressing play.

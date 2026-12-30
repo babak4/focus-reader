@@ -2,7 +2,8 @@
 
 A Mac app for reading EPUB books a little at a time. It shows one paragraph, and of that only a few
 lines, and moves a highlight through it word by word. It can also read aloud, with the highlight
-following the voice. It works offline, with the voices that come with macOS.
+following the voice. It works offline, with the voices that come with macOS, or with the Kokoro
+neural voices if you install them.
 
 It opens DRM-free EPUB 2 and EPUB 3 books. Pictures are noted and tables and footnotes are left
 out. English only.
@@ -29,9 +30,15 @@ needs no knowledge of Swift.
 
 1. Get what the build needs:
 
-   - macOS 26.
+   - A Mac with Apple silicon (M1 or later), running macOS 26. MLX, which runs the Kokoro voices,
+     needs it for its Metal shaders.
    - Xcode, the full app from the App Store, not only the Command Line Tools. Open it once so that
      it finishes setting up.
+   - Xcode's Metal toolchain, a separate download:
+
+     ```sh
+     xcodebuild -downloadComponent MetalToolchain
+     ```
    - [XcodeGen](https://github.com/yonaskolb/XcodeGen), installed with [Homebrew](https://brew.sh):
 
      ```sh
@@ -45,8 +52,9 @@ needs no knowledge of Swift.
    cd focus-reader
    ```
 
-3. Build the app and copy it to Applications. The first build fetches two Swift packages, so it
-   needs the internet. `make` itself comes with Xcode.
+3. Build the app and copy it to Applications. The first build fetches the Swift packages it uses,
+   among them KokoroSwift, MLX Swift and MisakiSwift, so it needs the internet. `make` itself comes
+   with Xcode.
 
    ```sh
    make install
@@ -56,8 +64,8 @@ needs no knowledge of Swift.
 
 4. Open Focus Reader from Applications.
 
-It has been built on Apple silicon. The app is signed only to run on the Mac that built it, so to
-use it on another Mac, build it there.
+The app is signed only to run on the Mac that built it, so to use it on another Mac, build it
+there.
 
 If the build says that `xcodebuild` needs Xcode, point your Mac at the full app, then build again:
 
@@ -83,7 +91,8 @@ make uninstall
 ```
 
 This removes the app and leaves `~/Library/Application Support/FocusReader`, which holds your
-settings and places. Delete that folder too if you want. Your books are not touched.
+settings and places, and the Kokoro files if you installed them. Delete that folder too if you
+want. Your books are not touched.
 
 If you installed with `INSTALL_DIR`, give it again when you update or uninstall.
 
@@ -122,6 +131,45 @@ Which voices highlight word by word has been checked only for the installed ones
 ([docs/voice-check.md](docs/voice-check.md)). If the highlight jumps in groups of words with a new
 voice, pick another.
 
+### Kokoro neural voices (offline)
+
+[Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) is a small neural voice model that runs on your
+Mac. Its files are not part of the app. To install the model and 11 English voices, run this in the
+`focus-reader` folder:
+
+```sh
+./scripts/install-kokoro.sh
+```
+
+It downloads about 333 MB from huggingface.co into
+`~/Library/Application Support/FocusReader/Kokoro`, and checks each file. Running it again fetches
+only what is missing or damaged, which is also what to do if the app says Kokoro's files are.
+
+Then open **Aa** and pick a voice marked (Kokoro), such as Heart (Kokoro), under Voice. There is no
+need to restart the app. Apple's voices stay the default.
+
+- While reading aloud with Kokoro the app uses about 1 to 2.5 GB of memory.
+- The first sentence takes a moment to start, and longer the first time after a build.
+- Kokoro plays 2× at about 1.75 times its normal pace.
+
+To install by hand instead, put these in that folder:
+
+- [`kokoro-v1_0.safetensors`](https://huggingface.co/mlx-community/Kokoro-82M-bf16/resolve/a71e4d38b236d968966a2002c4c895dbd12b1c3c/kokoro-v1_0.safetensors).
+  It has to be this file: the app accepts no other model.
+- In a folder named `voices`, the `.npy` files you want from
+  [this list](https://huggingface.co/mweinbach/Kokoro-82M-Swift/tree/98623f832fc74ac3e2eaf2074171af7ac364b183/MLX_GPU/voices).
+
+The app finds any other English voice from that list too, after either way of installing. English
+ones have names beginning `af_` or `am_` (American) and `bf_` or `bm_` (British).
+
+To remove the model and the voices the script installed:
+
+```sh
+./scripts/install-kokoro.sh --uninstall
+```
+
+Voices you added yourself are kept, and named. The app then goes back to Apple's voices.
+
 ## Development
 
 [LICENSE.md](LICENSE.md) allows forks only for suggesting changes back to this repository.
@@ -159,3 +207,11 @@ Copyright © 2026 Babak Tourani. Free for your own use, learning and classroom t
 commercial use, rollout in an organisation or changed copies without written permission.
 
 This is a custom licence, not an open source one. The full terms are in [LICENSE.md](LICENSE.md).
+
+The Kokoro voices rest on others' work, under its own licences:
+
+- [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), the model and voices: Apache 2.0.
+- [KokoroSwift](https://github.com/mlalma/kokoro-ios): MIT.
+- [MisakiSwift](https://github.com/mlalma/MisakiSwift): Apache 2.0.
+- [MLX Swift](https://github.com/ml-explore/mlx-swift): MIT.
+- [MLXUtilsLibrary](https://github.com/mlalma/MLXUtilsLibrary): Apache 2.0.

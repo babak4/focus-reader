@@ -51,12 +51,23 @@ a timer. Stale callbacks must stay harmless, and each layer guards itself: the s
 - The first word is lit on `didStart`, because its own callback is late.
 - Ranges that would move back, or are over 60 units and run past their word, are ignored.
 - Speed maps to utterance rate through a measured, non-linear table (`speechRate`).
-- Only `com.apple.voice.*` English voices are offered, minus `failedVoiceSuffixes` (Moira groups words).
-  Match by identifier suffix: macOS swaps voice versions, so `resolveVoice` falls back to another quality.
+- Of Apple's voices only `com.apple.voice.*` English ones are offered, minus `failedVoiceSuffixes` (Moira
+  groups words). Match by identifier suffix: macOS swaps voice versions, so `resolveVoice` falls back to
+  another quality.
 
 **`SystemSpeechEngine` workarounds**, not to be simplified away: no stop is sent within 50 ms of `speak`
 (it can be ignored); synthesizers are never released (a late report can crash); watchdogs turn silence into
 a visible error.
+
+**Kokoro.** `HybridSpeechEngine` sends `kokoro.*` voices to `KokoroSpeechEngine`, which works only with files
+`scripts/install-kokoro.sh` or the reader put in Application Support. Not to be simplified away:
+- `project.yml` pins exact versions and embeds `KokoroSwift`, a dynamic library. `make project` copies
+  ReaderCore's `Package.resolved` into the generated project, or Xcode's pins and the tests' never agree.
+- MLX's cache limit is 64 MB: left alone it grew to 11 GB.
+- The model and voice checks in `KokoroFiles`: the package crashes or speaks noise on bad files.
+- Quitting waits for synthesis under way, or the process crashes. It cannot be cancelled part way.
+- The next sentence is prefetched, or there is a gap of up to a second or more.
+- `KokoroText` rewrites what Kokoro drops or misreads (decimals, `%`, `&`, "21st") and maps it back.
 
 **Storage.** The session reports the place on a jump, on stopping and every 5 s while playing; `AppModel` also
 saves on leaving a book or quitting. `Storage` writes each change at once. Undecodable JSON is moved aside to
