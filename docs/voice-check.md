@@ -12,7 +12,7 @@ A throwaway Swift script (not in the repo) spoke this 40-word passage with `AVSp
 
 - A word is a run of non-space characters, so "spring-cleaning" is one word.
 - Each voice was run at rates 0.0, 0.5, 0.59 and 0.66, which are 0.5x, 1x, 1.5x and 2x the default pace.
-- **Timing:** these voices give no word markers when rendering with `write`, so times were compared another way. The same utterance was rendered to a buffer, and each place where sound restarts after 120 ms of silence was compared with the nearest live callback. The check therefore covers the words that follow a pause (about six per run), not all 40. For the rest, the gaps between callbacks advance with the words and no burst of callbacks appears.
+- **Timing:** these voices give no word markers when rendering with `write`, so times were compared another way. The same utterance was rendered to a buffer, and each place where sound restarts after 120 ms of silence was compared with the nearest live callback. The check therefore covers the words that follow a pause (2 to 8 per run, fewest at 2x), not all 40. For the rest, the gaps between callbacks advance with the words and no burst of callbacks appears.
 - Nobody listened to the audio.
 
 ## Results
@@ -55,11 +55,19 @@ So a saved or hard-coded identifier can disappear. Exclude Moira by the `en-IE.M
 
 For speeds in between, interpolate linearly between these measured points:
 
-| rate | 0.0 | 0.1 | 0.25 | 0.4 | 0.5 | 0.54 | 0.56 | 0.59 | 0.63 | 0.66 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| speed | 0.50x | 0.59x | 0.77x | 0.91x | 1.00x | 1.23x | 1.36x | 1.50x | 1.71x | 1.96x |
+| rate | 0.0 | 0.1 | 0.25 | 0.4 | 0.5 | 0.54 | 0.56 | 0.59 | 0.6 | 0.63 | 0.66 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| speed | 0.50x | 0.59x | 0.77x | 0.91x | 1.00x | 1.23x | 1.36x | 1.50x | 1.59x | 1.71x | 1.96x |
 
 The engine moves in steps: nearby rates can sound identical (0.66 and 0.67 both give 1.96x, and 0.68 jumps to 2.11x). Use 0.66 for 2x.
+
+## Stopping
+
+Measured while building `SystemSpeechEngine`, at `volume = 0`:
+
+- `stopSpeaking(at: .immediate)` sent within a few milliseconds of `speak` is sometimes ignored, and the utterance is spoken: 2 of 40 at 0 ms, 6 of 40 at 3 ms, and none of 40 at each of 10, 20, 50, 100 and 200 ms. Pausing first does not help. So the app sends no stop sooner than 50 ms after `speak`.
+- A stopped utterance is reported with `didFinish`, not `didCancel`.
+- The runner crashed once, in AudioToolbox while it delivered a speech report, in a build that released synthesizers after stopping them. The cause is not known; the app now releases none.
 
 ## Harder text
 
