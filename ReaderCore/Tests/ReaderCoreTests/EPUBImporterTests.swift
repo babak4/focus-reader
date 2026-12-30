@@ -148,6 +148,33 @@ struct EPUBImporterTests {
         #expect(book.chapters.map(\.title) == ["1", "2", "3", "4"])
     }
 
+    @Test func wrappersWithOnlyOneChildKeepTheChaptersInsideThem() throws {
+        let book = try fixture(
+            [Document("a.xhtml", paras("A.")), Document("b.xhtml", paras("B."))],
+            [Entry("All", nil,
+                   [Entry("Part I", nil,
+                          [Entry("1", "Text/a.xhtml"), Entry("2", "Text/b.xhtml")])])]
+        ).importBook()
+
+        #expect(outline(book) == [["1", "A."], ["2", "B."]])
+        #expect(contents(book) == ["0 All: A.", "1 Part I: A.", "2 1: A.", "2 2: B."])
+    }
+
+    @Test func aPartWithASingleSubGroupUsesTheChaptersInsideIt() throws {
+        let book = try fixture(
+            [Document("p1.xhtml", paras("Part one.")), Document("a.xhtml", paras("A.")),
+             Document("b.xhtml", paras("B.")), Document("c.xhtml", paras("C."))],
+            [Entry("Part I", "Text/p1.xhtml",
+                   [Entry("Book One", nil,
+                          [Entry("1", "Text/a.xhtml"), Entry("2", "Text/b.xhtml")])]),
+             Entry("Part II", "Text/c.xhtml")]
+        ).importBook()
+
+        #expect(outline(book) == [
+            ["Part I", "Part one."], ["1", "A."], ["2", "B."], ["Part II", "C."],
+        ])
+    }
+
     @Test func sectionsInsideOneFileAreListedButDoNotSplitTheChapter() throws {
         let book = try fixture(
             [Document("a.xhtml", #"<p>Start.</p><h2 id="x">X</h2><h2 id="y">Y</h2>"#),
@@ -431,6 +458,16 @@ struct EPUBImporterTests {
     @Test(arguments: ["OEBPS/content.opf", "OEBPS/Text/a.xhtml"])
     func aMissingPartIsDamaged(path: String) {
         #expect(throws: ImportError.damaged) { try importing(bookLacking(path)) }
+    }
+
+    @Test func anEntryThatFailsItsChecksumIsDamaged() throws {
+        var book = EPUBFixture(documents: oneChapter)
+        // Stored as it is, so that changing a byte leaves the archive readable.
+        book.compression = .none
+        var data = try book.data()
+        let words = try #require(data.range(of: Data("Some words.".utf8)))
+        data[words.lowerBound] = UInt8(ascii: "T")
+        #expect(throws: ImportError.damaged) { try importing(data) }
     }
 
     @Test func anOversizedEntryIsDamaged() {

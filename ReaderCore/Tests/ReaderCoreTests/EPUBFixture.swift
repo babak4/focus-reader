@@ -47,6 +47,8 @@ struct EPUBFixture {
     var ncx: [Entry]?
     /// Files added as they are, by full path in the archive. They replace generated ones.
     var files: [String: Data] = [:]
+    /// How every file but `mimetype` is packed.
+    var compression = CompressionMethod.deflate
 
     /// Writes the book to a temporary file, imports it and removes it again.
     func importBook() throws -> Book {
@@ -87,7 +89,7 @@ struct EPUBFixture {
         let archive = try Archive(accessMode: .create)
         try add("mimetype", Data("application/epub+zip".utf8), to: archive, compression: .none)
         for (path, contents) in all.sorted(by: { $0.key < $1.key }) {
-            try add(path, contents, to: archive, compression: .deflate)
+            try add(path, contents, to: archive, compression: compression)
         }
         return archive.data!
     }

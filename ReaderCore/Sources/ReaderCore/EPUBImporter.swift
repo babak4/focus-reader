@@ -103,11 +103,12 @@ private struct BookFiles {
             throw ImportError.damaged
         }
         var data = Data()
-        _ = try archive.extract(entry, skipCRC32: true) { chunk in
+        let checksum = try archive.extract(entry) { chunk in
             data.append(chunk)
             // The size the archive declares can be a lie.
             if data.count > maxFileSize { throw ImportError.damaged }
         }
+        guard checksum == entry.checksum else { throw ImportError.damaged }
         return decodeText(data)
     }
 }
@@ -386,13 +387,18 @@ private func mark(_ entry: ContentsEntry, in text: BookText) -> Mark {
     return Mark(title: entry.title, file: first?.file, start: first?.start, children: children)
 }
 
-/// Where the chapters under an entry start. An entry is one chapter, unless its children
-/// start in different files (a Part, or an entry wrapping the book): then they are.
+/// Whether an entry only groups chapters (a Part, or an entry wrapping the book): its children
+/// start in different files, or one of them is such a group itself.
+private func groupsChapters(_ mark: Mark) -> Bool {
+    Set(mark.children.compactMap(\.file)).count > 1 || mark.children.contains(where: groupsChapters)
+}
+
+/// Where the chapters under an entry start. An entry is one chapter, unless it groups
+/// chapters: then they are.
 private func chapterStarts(_ mark: Mark) -> [(start: Int, title: String)] {
     let below = mark.children.flatMap(chapterStarts)
-    let childrenAreChapters = Set(mark.children.compactMap(\.file)).count > 1
     guard let start = mark.start else { return below }
-    if !childrenAreChapters { return [(start, mark.title)] }
+    if !groupsChapters(mark) { return [(start, mark.title)] }
     // Text ahead of the first child, such as a Part's title page, stays under its name.
     return below.allSatisfy { start < $0.start } ? [(start, mark.title)] + below : below
 }
