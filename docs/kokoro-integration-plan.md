@@ -2,7 +2,7 @@
 
 **Goal:** Add offline, local [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) English neural voices alongside Apple's `AVSpeechSynthesizer` inside Focus Reader's existing voice system. Kokoro voices appear in the **Aa → Voice** picker clearly labeled as `<Name> (Kokoro)` (for example, `Bella (Kokoro)`, `George (Kokoro)`, `Heart (Kokoro)`), with word-by-word highlighting and native listening-speed control.
 
-**Architecture:** Keep `ReaderCore` pure Swift with no MLX/Metal dependencies so `swift test --package-path ReaderCore` stays fast and headless. Add `KokoroSwift` (from `mlalma/kokoro-ios`, backed by MLX-Swift and `MisakiSwift` for pure-Swift English G2P) to the `FocusReader` app target only. Introduce a `KokoroSpeechEngine` and a `HybridSpeechEngine` that implements the existing `SpeechEngine` protocol, routing `kokoro.*` voice IDs to Kokoro and `com.apple.voice.*` IDs to `SystemSpeechEngine`. If Kokoro model files are not installed, Kokoro voices are simply omitted and Apple system voices continue working unchanged.
+**Architecture:** Keep `ReaderCore` pure Swift with no MLX/Metal dependencies so `make test` stays fast and headless. Add `KokoroSwift` (from `mlalma/kokoro-ios`, backed by MLX-Swift and `MisakiSwift` for pure-Swift English G2P) to the `FocusReader` app target only. Introduce a `KokoroSpeechEngine` and a `HybridSpeechEngine` that implements the existing `SpeechEngine` protocol, routing `kokoro.*` voice IDs to Kokoro and `com.apple.voice.*` IDs to `SystemSpeechEngine`. If Kokoro model files are not installed, Kokoro voices are simply omitted and Apple system voices continue working unchanged.
 
 **Tech Stack:** Swift 6, macOS 26.0 (Apple Silicon / `arm64`), XcodeGen, `KokoroSwift` (`mlalma/kokoro-ios` >= `1.0.8` for token timestamps), `MisakiSwift`, `MLX-Swift`, `AVAudioEngine`.
 
@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- Follow existing formatting rules: 4-space indentation, 110-character line limit, `swift format lint --strict` must pass.
+- Follow existing formatting rules: 4-space indentation, 110-character line limit, `make lint` must pass.
 - Do not commit model weights or `.npy`/`.safetensors` files to git.
 - Keep `ReaderCore` free of MLX/AVAudioEngine/CoreML dependencies so unit tests run without GPU/Metal or model downloads.
 - Automated debug runs (`-snapshot`, `-do`) must continue using `SilentEngine`.
@@ -85,7 +85,7 @@ Because the model weights are ~327 MB, they are installed outside the app bundle
   - Non-English Kokoro voices (if ever passed in) are filtered out.
   - Saved Kokoro voice is kept when present and falls back to default Apple voice when removed.
   - Name collision between an Apple voice and a Kokoro voice keeps both distinct.
-- [ ] Run `swift test --package-path ReaderCore` and confirm all tests pass.
+- [ ] Run `make test` and confirm all tests pass.
 
 ---
 
@@ -110,7 +110,7 @@ Because the model weights are ~327 MB, they are installed outside the app bundle
   - Guarantee monotonically non-decreasing timestamps and valid in-bounds `NSRange`s.
   - Provide a proportional character-length fallback if `tokens` is empty or fails to align, so highlighting never freezes on unusual text (numbers, abbreviations, symbols).
 - [ ] Add thorough unit tests in `KokoroTimingTests.swift` covering standard sentences, punctuation, contractions, hyphens, repeated words, empty tokens (fallback), and scaled durations (0.5× and 2.0× speed).
-- [ ] Run `swift test --package-path ReaderCore` and confirm all tests pass.
+- [ ] Run `make test` and confirm all tests pass.
 
 ---
 
@@ -139,7 +139,7 @@ Because the model weights are ~327 MB, they are installed outside the app bundle
     - `bf_*` / `bm_*` → `en-GB` (e.g., `bf_emma` → `Emma`, `bf_isabella` → `Isabella`, `bm_george` → `George`, `bm_lewis` → `Lewis`)
     - Any additional English `af_`/`am_`/`bf_`/`bm_` voice files dropped into the folder are also auto-discovered by capitalizing the key suffix.
   - Returns `[VoiceInfo]` with `id: "kokoro.<lang>.<key>"` and `name: "<Name>"` (formatted to `<Name> (Kokoro)` by `VoiceCatalog`).
-- [ ] Run `xcodegen generate` and verify a Debug build succeeds via `xcodebuild`.
+- [ ] Run `make debug` (it regenerates the project first) and verify the Debug build succeeds.
 
 ---
 
@@ -215,7 +215,7 @@ Because the model weights are ~327 MB, they are installed outside the app bundle
   - Uses only macOS built-in tools (`curl`, `mkdir`, `shasum`).
   - Supports re-running safely (skips files that already exist and match expected size/checksum) and an `--uninstall` flag to remove the folder cleanly.
 - [ ] Update `README.md`:
-  - **Build section:** Note that building requires an Apple Silicon Mac (for MLX / Metal shaders) and Xcode, and that the first build also fetches `KokoroSwift` (plus `mlx-swift` and `MisakiSwift`).
+  - **Install section:** Note that building requires an Apple Silicon Mac (for MLX / Metal shaders) and Xcode, and that the first build also fetches `KokoroSwift` (plus `mlx-swift` and `MisakiSwift`).
   - **Better voices section:** Add a **Kokoro neural voices (offline)** subsection explaining:
     1. How to install the model and English voice files (`./scripts/install-kokoro.sh` or manual download into `~/Library/Application Support/FocusReader/Kokoro/`).
     2. How much disk space is required (~335 MB).
@@ -230,17 +230,16 @@ Because the model weights are ~327 MB, they are installed outside the app bundle
 
 - [ ] Run formatting & lint check:
   ```sh
-  swift format lint --strict --recursive App ReaderCore/Sources ReaderCore/Tests ReaderCore/Package.swift
+  make lint
   ```
 - [ ] Run unit tests:
   ```sh
-  swift test --package-path ReaderCore
+  make test
   ```
 - [ ] Regenerate project and build both Debug and Release configurations:
   ```sh
-  xcodegen generate
-  xcodebuild -project FocusReader.xcodeproj -scheme FocusReader -configuration Debug -derivedDataPath build build
-  xcodebuild -project FocusReader.xcodeproj -scheme FocusReader -configuration Release -derivedDataPath build build
+  make debug
+  make build
   ```
 - [ ] Manual end-to-end verification:
   - **Without Kokoro installed:** App launches cleanly; **Aa → Voice** lists only Apple voices; reading aloud works with no errors.

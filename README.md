@@ -7,41 +7,79 @@ following the voice. It works offline, with the voices that come with macOS.
 It opens DRM-free EPUB 2 and EPUB 3 books. Pictures are noted and tables and footnotes are left
 out. English only.
 
-## Build
+## Why
 
-You need macOS 26, Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
-(`brew install xcodegen`). The first build fetches two Swift packages.
+Focus Reader is for people who lose focus and drift when reading long pages. It shows very little
+text at a time and moves a highlight through it, so there is always one obvious place to look.
+
+If you do drift, it should be easy to find your place again, so the window stays quiet, with no
+moving counters. There is no account and no telemetry. It is deliberately not a library manager or
+a note-taking tool, it does not open DRM-protected books, and it is only for the Mac.
+
+## Install
+
+There is no ready-made download. You build the app on your own Mac, which takes a few minutes and
+needs no knowledge of Swift.
+
+1. Get what the build needs:
+
+   - macOS 26.
+   - Xcode, the full app from the App Store, not only the Command Line Tools. Open it once so that
+     it finishes setting up.
+   - [XcodeGen](https://github.com/yonaskolb/XcodeGen), installed with [Homebrew](https://brew.sh):
+
+     ```sh
+     brew install xcodegen
+     ```
+
+2. Get the code:
+
+   ```sh
+   git clone https://github.com/babak4/focus-reader.git
+   cd focus-reader
+   ```
+
+3. Build the app and copy it to Applications. The first build fetches two Swift packages, so it
+   needs the internet. `make` itself comes with Xcode.
+
+   ```sh
+   make install
+   ```
+
+   To put the app somewhere else, add `INSTALL_DIR=folder`, naming a folder that exists.
+
+4. Open Focus Reader from Applications.
+
+It has been built on Apple silicon. The app is signed only to run on the Mac that built it, so to
+use it on another Mac, build it there.
+
+If the build says that `xcodebuild` needs Xcode, point your Mac at the full app, then build again:
 
 ```sh
-xcodegen generate
-xcodebuild -project FocusReader.xcodeproj -scheme FocusReader -configuration Release \
-    -derivedDataPath build build
+sudo xcode-select -s /Applications/Xcode.app
 ```
 
-The app ends up at `build/Build/Products/Release/FocusReader.app`. Copy it to Applications if you
-like. It is signed only to run on the Mac that built it.
+### Update
 
-Run the tests with:
+Quit Focus Reader, then run this in the `focus-reader` folder. It replaces the old copy:
 
 ```sh
-swift test --package-path ReaderCore
+git pull
+make install
 ```
 
-A pre-commit hook checks your commits. Turn it on once per clone:
+### Uninstall
+
+Quit Focus Reader, then run this in the `focus-reader` folder:
 
 ```sh
-git config core.hooksPath .githooks
+make uninstall
 ```
 
-When Swift or project files are staged, it lints them with swift-format, runs the unit tests and
-makes a Debug build of the app, and the first failure blocks the commit. It also blocks while any of
-those files has changes that are not part of the commit, or is untracked, so that what is tested is
-what you commit. Other commits, such as only docs, are not checked. Git skips the hook for merges,
-cherry-picks and rebases that apply cleanly, and for `git commit --no-verify`. To fix the formatting:
+This removes the app and leaves `~/Library/Application Support/FocusReader`, which holds your
+settings and places. Delete that folder too if you want. Your books are not touched.
 
-```sh
-swift format --in-place --recursive App ReaderCore/Sources ReaderCore/Tests ReaderCore/Package.swift
-```
+If you installed with `INSTALL_DIR`, give it again when you update or uninstall.
 
 ## Use
 
@@ -77,6 +115,37 @@ The voices that come installed are plain. Apple offers better ones, free:
 Which voices highlight word by word has been checked only for the installed ones
 ([docs/voice-check.md](docs/voice-check.md)). If the highlight jumps in groups of words with a new
 voice, pick another.
+
+## Development
+
+[LICENSE.md](LICENSE.md) allows forks only for suggesting changes back to this repository.
+
+Run the tests, or one suite of them:
+
+```sh
+make test
+make test FILTER=ReaderSessionTests
+```
+
+To build the app without installing it, run `make build`. It ends up at
+`build/Build/Products/Release/FocusReader.app`.
+
+`make format` fixes the formatting, and `make check` runs the formatting check, the tests and a
+Debug build. `make` on its own lists the other commands.
+
+A pre-commit hook checks your commits. Turn it on once per clone:
+
+```sh
+make hooks
+```
+
+It runs when any of these are staged: Swift files, `project.yml`, `ReaderCore/Package.resolved`,
+`.swift-format`, `Makefile` or the hook itself. It then runs `make lint`, `make test` and
+`make debug`, and the first failure blocks the commit. It also blocks if the tests rewrite
+`Package.resolved`, or while any of those files has changes that are not part of the commit, or is
+untracked, so that what is tested is what you commit. Other commits, such as only docs, are not
+checked. Git skips the hook for merges, cherry-picks and rebases that apply cleanly, and for
+`git commit --no-verify`.
 
 ## Licence
 

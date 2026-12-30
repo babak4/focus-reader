@@ -8,19 +8,21 @@ Focus Reader is a Mac EPUB reader. [README.md](README.md) covers requirements an
 ## Commands
 
 ```sh
-xcodegen generate   # writes FocusReader.xcodeproj and App/Info.plist from project.yml
-xcodebuild -project FocusReader.xcodeproj -scheme FocusReader -configuration Debug -derivedDataPath build \
-    -quiet build
-swift test --package-path ReaderCore
-swift test --package-path ReaderCore --filter ReaderSessionTests   # one suite (45 tests)
-swift test --package-path ReaderCore --filter ReaderSessionTests/itOpensPausedAtTheStartOfTheSavedSentence
-swift format lint --strict --recursive App ReaderCore/Sources ReaderCore/Tests ReaderCore/Package.swift
-swift format --in-place --recursive App ReaderCore/Sources ReaderCore/Tests ReaderCore/Package.swift
-git config core.hooksPath .githooks   # turn on the pre-commit hook, once per clone
+make            # lists the targets
+make project    # writes FocusReader.xcodeproj and App/Info.plist from project.yml
+make debug      # project, then the Debug build; `make build` is the Release build
+make test
+make test FILTER=ReaderSessionTests   # one suite (45 tests)
+make test FILTER=ReaderSessionTests/itOpensPausedAtTheStartOfTheSavedSentence
+make lint
+make format     # rewrites the Swift files in place
+make check      # lint, test, then debug
+make install    # Release build into /Applications, or INSTALL_DIR=folder; `make uninstall` removes it
+make hooks      # turn on the pre-commit hook, once per clone
 ```
 
 The project and `App/Info.plist` are generated and untracked: change `project.yml`, not them, and run
-`xcodegen generate` again after adding files to `App/`. A `--filter` naming a test file also works:
+`make project` again after adding files to `App/`. A `FILTER` naming a test file also works:
 `LineWindowTests` has no suite, and `SpeechPacerTests` also runs `SpeechRateTests` from the same file.
 
 ## Architecture
@@ -78,14 +80,15 @@ build/Build/Products/Debug/FocusReader.app/Contents/MacOS/FocusReader \
 
 It prints the state after each action, writes the image and quits. Runs with any of `-sample`, `-recents`,
 `-open`, `-locate`, `-settings`, `-storage`, `-do` or `-snapshot` keep their data apart from the reader's own;
-a plain Debug launch uses the real storage. With `-do` or `-snapshot` the voice reports nothing, so reading aloud does not advance.
+a plain Debug launch uses the real storage. With `-do` or `-snapshot` the voice reports nothing, so reading
+aloud does not advance.
 
 ## Committing
 
 The hook (`.githooks/pre-commit`) acts only when Swift files, `project.yml`, `ReaderCore/Package.resolved`,
-`.swift-format` or the hook are staged. It then lints, tests, generates the project and makes a Debug build.
+`.swift-format`, `Makefile` or the hook are staged. It then runs `make lint`, `make test` and `make debug`.
 
 - No partial commits of those files: any unstaged change or untracked file among them blocks the commit,
   related or not.
 - `Package.resolved` is tracked. If the test step rewrites it, stage it and commit again.
-- Git skips it for clean merges, cherry-picks and rebases, and with `--no-verify`: run the checks yourself.
+- Git skips it for clean merges, cherry-picks and rebases, and with `--no-verify`: run `make check` yourself.
