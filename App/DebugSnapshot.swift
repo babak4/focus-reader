@@ -149,7 +149,7 @@
             let s = model.storage.settings
             line +=
                 " | size \(s.size) wpm \(s.wpm) speed \(s.listenSpeed) lines \(s.linesAbove)/"
-                + "\(s.linesBelow) wait \(s.waitAfterParagraph) aloud \(s.voiceOn) "
+                + "\(s.linesBelow) wait \(s.waitAfterParagraph) aloud \(model.isAloud) "
                 + "panel \(model.panel.map { "\($0)" } ?? "none")"
             if let notice = model.notice { line += " | \(notice.message)" }
             print(line)

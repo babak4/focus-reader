@@ -5,6 +5,8 @@ import SwiftUI
 struct ReaderButtonStyle: ButtonStyle {
     let palette: Palette
     var isMain = false
+    /// What the button opens is open, and it looks held down.
+    var isOn = false
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 8)
@@ -14,8 +16,8 @@ struct ReaderButtonStyle: ButtonStyle {
             .frame(minWidth: isMain ? 40 : nil, minHeight: 16)
             .padding(.vertical, 7)
             .padding(.horizontal, isMain ? 20 : 11)
-            .background(Color(nsColor: palette.panel), in: shape)
-            .overlay(shape.strokeBorder(Color(nsColor: palette.line)))
+            .background(Color(nsColor: isOn ? palette.line : palette.panel), in: shape)
+            .overlay(shape.strokeBorder(Color(nsColor: isOn ? palette.soft : palette.line)))
             .contentShape(shape)
             .opacity(configuration.isPressed ? 0.6 : 1)
     }

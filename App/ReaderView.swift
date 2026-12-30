@@ -5,8 +5,8 @@ import SwiftUI
 
 /// How long the mouse rests during playback before the controls go.
 private let restTime: Duration = .seconds(1.5)
-/// A window narrower than this has a shorter speed slider.
-private let narrowWidth: CGFloat = 760
+/// A window narrower than this has a shorter speed slider and no word beside the books icon.
+let narrowWidth: CGFloat = 760
 
 struct ReaderView: View {
     let model: AppModel
@@ -21,6 +21,7 @@ struct ReaderView: View {
     @State private var pointerInside = false
     @State private var fading: Task<Void, Never>?
     @State private var narrow = false
+    @State private var menuOpen = false
     @State private var holdingSpeed = false
 
     var body: some View {
@@ -28,13 +29,15 @@ struct ReaderView: View {
         ZStack {
             Color(nsColor: palette.background).ignoresSafeArea()
             VStack(spacing: 0) {
-                header
+                TopBar(
+                    model: model, book: book, session: session, style: style,
+                    hidden: controlsHidden, contentsOpen: $contentsOpen)
                 CurrentParagraph(session: session, style: style)
                 footer
             }
         }
         .foregroundStyle(Color(nsColor: palette.text))
-        .background(KeyCatcher(settingsOpen: model.panel != nil, onKey: press))
+        .background(KeyCatcher(panelOpen: model.panel != nil, onKey: press))
         .onGeometryChange(for: Bool.self) {
             $0.size.width < narrowWidth
         } action: {
@@ -55,39 +58,25 @@ struct ReaderView: View {
         .onChange(of: session.state, initial: true) { wake() }
         .onChange(of: model.panel) { wake() }
         .onChange(of: holdingSpeed) { wake() }
+        // The bar stays while one of its menus is open.
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)
+        ) { _ in
+            menuOpen = true
+            wake()
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)
+        ) { _ in
+            menuOpen = false
+            wake()
+        }
         .onChange(of: contentsOpen) {
             // The text must not run on behind the list.
             if contentsOpen { session.interrupt() } else { session.endInterruption() }
             wake()
         }
         .onDisappear { fading?.cancel() }
-    }
-
-    private var header: some View {
-        HStack(spacing: 8) {
-            Text(book.title).lineLimit(1)
-            Text("·").accessibilityHidden(true)
-            ChapterButton(book: book, session: session, isOpen: $contentsOpen)
-                .layoutPriority(1)
-            Spacer(minLength: 12)
-            Button("Books", action: model.closeBook)
-                .buttonStyle(.plain)
-                .padding(.trailing, 6)
-                .accessibilityLabel("Back to the books")
-                .fading(controlsHidden)
-            Button("Aa") { model.toggle(.type) }
-                .buttonStyle(ReaderButtonStyle(palette: style.palette))
-                .accessibilityLabel("Font settings")
-                .fading(controlsHidden)
-            Button("Reading") { model.toggle(.reading) }
-                .buttonStyle(ReaderButtonStyle(palette: style.palette))
-                .accessibilityLabel("Reading settings")
-                .fading(controlsHidden)
-        }
-        .font(.system(size: 13))
-        .foregroundStyle(Color(nsColor: style.palette.soft))
-        .padding(.horizontal, 20)
-        .frame(height: 40)
     }
 
     private var footer: some View {
@@ -126,7 +115,7 @@ struct ReaderView: View {
     private func wake() {
         controlsHidden = false
         fading?.cancel()
-        guard session.state == .playing, model.panel == nil, !holdingSpeed, !contentsOpen
+        guard session.state == .playing, model.panel == nil, !holdingSpeed, !contentsOpen, !menuOpen
         else { return }
         fading = Task {
             try? await Task.sleep(for: restTime)
@@ -140,7 +129,7 @@ struct ReaderView: View {
 }
 
 extension View {
-    fileprivate func fading(_ hidden: Bool) -> some View {
+    func fading(_ hidden: Bool) -> some View {
         opacity(hidden ? 0 : 1)
             .allowsHitTesting(!hidden)
             .animation(.easeInOut(duration: 0.4), value: hidden)
@@ -154,77 +143,6 @@ private struct CurrentParagraph: View {
 
     var body: some View {
         ParagraphView(paragraph: session.paragraph, position: session.position, style: style)
-    }
-}
-
-/// The chapter's name, which opens the contents list.
-private struct ChapterButton: View {
-    let book: Book
-    let session: ReaderSession
-    @Binding var isOpen: Bool
-
-    var body: some View {
-        let title = session.chapter.title
-        Button {
-            isOpen = true
-        } label: {
-            Text(title).lineLimit(1).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Contents")
-        .accessibilityValue(title)
-        .popover(isPresented: $isOpen, arrowEdge: .bottom) {
-            ContentsList(
-                entries: book.toc,
-                current: book.tocIndex(at: session.position)
-            ) { entry in
-                session.jump(to: entry.position)
-                isOpen = false
-            }
-        }
-    }
-}
-
-private struct ContentsList: View {
-    let entries: [TOCEntry]
-    /// The entry being read.
-    let current: Int?
-    let pick: (TOCEntry) -> Void
-
-    private let rowHeight: CGFloat = 26
-
-    var body: some View {
-        ScrollViewReader { scroller in
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(entries.indices, id: \.self) { index in
-                        row(index)
-                    }
-                }
-                .padding(8)
-            }
-            .onAppear { scroller.scrollTo(current, anchor: .center) }
-        }
-        .frame(width: 300, height: min(360, CGFloat(entries.count) * rowHeight + 16))
-        // Or the list takes the muted colour of the header it hangs from.
-        .foregroundStyle(Color(nsColor: .labelColor))
-    }
-
-    private func row(_ index: Int) -> some View {
-        let entry = entries[index]
-        return Button {
-            pick(entry)
-        } label: {
-            Text(entry.title)
-                .lineLimit(1)
-                .fontWeight(index == current ? .semibold : .regular)
-                .padding(.leading, CGFloat(entry.depth) * 14 + 6)
-                .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(index == current ? .isSelected : [])
-        .id(Optional(index))
     }
 }
 
@@ -248,7 +166,7 @@ private enum ReaderKey {
 
 /// Takes the reading keys ahead of whatever has focus, so that no button swallows Space.
 private struct KeyCatcher: NSViewRepresentable {
-    let settingsOpen: Bool
+    let panelOpen: Bool
     let onKey: (ReaderKey) -> Void
 
     func makeNSView(context: Context) -> KeyCatcherView {
@@ -256,13 +174,13 @@ private struct KeyCatcher: NSViewRepresentable {
     }
 
     func updateNSView(_ view: KeyCatcherView, context: Context) {
-        view.settingsOpen = settingsOpen
+        view.panelOpen = panelOpen
         view.onKey = onKey
     }
 }
 
 private final class KeyCatcherView: NSView {
-    var settingsOpen = false
+    var panelOpen = false
     var onKey: ((ReaderKey) -> Void)?
     private var monitor: Any?
 
@@ -276,9 +194,9 @@ private final class KeyCatcherView: NSView {
             guard let self, event.window === window, let key = ReaderKey(event) else {
                 return event
             }
-            // While the settings are open, a control there that has the keyboard keeps its
+            // While a panel is open, a control there that has the keyboard keeps its
             // keys, though a slider has no use for Space.
-            if settingsOpen, key != .escape, let control = window?.firstResponder as? NSControl,
+            if panelOpen, key != .escape, let control = window?.firstResponder as? NSControl,
                 !(control is KeyedSlider && key == .playPause)
             {
                 return event
