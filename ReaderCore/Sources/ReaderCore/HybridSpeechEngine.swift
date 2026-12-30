@@ -1,8 +1,7 @@
 // Apple's voices and Kokoro's behind one SpeechEngine.
 import Foundation
 
-// The metatype is Sendable so that Kokoro's use of the protocol is not tied to one actor.
-public final class HybridSpeechEngine<Kokoro: SpeechEngine & SendableMetatype>: SpeechEngine {
+public final class HybridSpeechEngine<Kokoro: SpeechEngine>: SpeechEngine {
     public var onStart: ((Int) -> Void)?
     public var onRange: ((Int, NSRange) -> Void)?
     public var onDone: ((Int) -> Void)?
@@ -11,7 +10,7 @@ public final class HybridSpeechEngine<Kokoro: SpeechEngine & SendableMetatype>: 
     private let makeSystem: () -> any SpeechEngine
     private let makeKokoro: () -> Kokoro
     private let release: (Kokoro) -> Void
-    private lazy var system = forwarding(makeSystem())
+    private var madeSystem: (any SpeechEngine)?
     /// Made for the first Kokoro voice, so that a reader without one pays nothing.
     private var madeKokoro: Kokoro?
     /// The engine last asked to speak, and the only one whose reports are passed on.
@@ -50,6 +49,13 @@ public final class HybridSpeechEngine<Kokoro: SpeechEngine & SendableMetatype>: 
     public func prefetch(_ text: String, voiceID: String, speed: Double) {
         guard voiceID.hasPrefix(kokoroVoicePrefix) else { return }
         kokoro.prefetch(text, voiceID: voiceID, speed: speed)
+    }
+
+    private var system: any SpeechEngine {
+        if let madeSystem { return madeSystem }
+        let engine = forwarding(makeSystem())
+        madeSystem = engine
+        return engine
     }
 
     private var kokoro: Kokoro {
