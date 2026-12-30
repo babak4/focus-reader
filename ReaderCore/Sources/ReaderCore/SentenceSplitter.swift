@@ -38,7 +38,7 @@ func splitSentences(_ text: String) -> (words: [Word], sentences: [Range<Int>]) 
     return (words, sentences)
 }
 
-private func wordRanges(_ text: String) -> [Word] {
+func wordRanges(_ text: String) -> [Word] {
     var words: [Word] = []
     var offset = 0
     var start: Int?

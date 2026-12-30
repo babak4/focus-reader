@@ -19,7 +19,7 @@ public struct TimedToken: Sendable, Equatable {
 public func wordTimings(
     for sentence: String, tokens: [TimedToken], totalDuration: TimeInterval
 ) -> [(time: TimeInterval, range: NSRange)] {
-    let ranges = splitSentences(sentence).words.map(\.range)
+    let ranges = wordRanges(sentence).map(\.range)
     let duration = max(0, totalDuration)
     var starts = tokenStarts(of: ranges, in: sentence, tokens: tokens, duration: duration)
     // Tokens that match less than half of the words are not to be trusted for any of them.

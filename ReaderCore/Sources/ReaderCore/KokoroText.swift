@@ -9,32 +9,36 @@ public struct KokoroText: Sendable, Equatable {
     private let changes: [Change]
 
     private struct Change: Sendable, Equatable {
-        let source, spoken: NSRange
+        /// The source taken out, the text put in its place, and the source that text stands for.
+        let source, spoken, owner: NSRange
     }
 
     public init(_ source: String) {
         let text = source as NSString
         let whole = NSRange(location: 0, length: text.length)
-        var edits: [(range: NSRange, replacement: String)] = []
-        for rule in rules {
+        var edits: [(edit: Edit, rule: Int)] = []
+        for (number, rule) in rules.enumerated() {
             for match in rule.pattern.matches(in: source, range: whole) {
-                if let replacement = rule.replacement(match, text) {
-                    edits.append((match.range, replacement))
-                }
+                edits += rule.edits(match, text).map { ($0, number) }
             }
         }
+        // Where two edits want the same text, the one starting first has it, then the longer, then
+        // the one higher in the table. An insertion takes no text, so it goes ahead of them all.
+        func order(_ entry: (edit: Edit, rule: Int)) -> (Int, Int, Int, Int) {
+            let range = entry.edit.range
+            return (range.location, range.length == 0 ? 0 : 1, -range.length, entry.rule)
+        }
         var spoken = ""
+        var spokenLength = 0
         var changes: [Change] = []
         var copied = 0
-        // Where two rules want the same text, the one starting first has it, or else the longer.
-        let inOrder = edits.sorted {
-            ($0.range.location, -$0.range.length) < ($1.range.location, -$1.range.length)
-        }
-        for edit in inOrder where edit.range.location >= copied {
+        for (edit, _) in edits.sorted(by: { order($0) < order($1) }) where edit.range.location >= copied {
             spoken += text.substring(with: NSRange(location: copied, length: edit.range.location - copied))
-            let range = NSRange(location: spoken.utf16.count, length: edit.replacement.utf16.count)
-            changes.append(Change(source: edit.range, spoken: range))
+            spokenLength += edit.range.location - copied
+            let range = NSRange(location: spokenLength, length: edit.replacement.utf16.count)
+            changes.append(Change(source: edit.range, spoken: range, owner: edit.owner))
             spoken += edit.replacement
+            spokenLength += range.length
             copied = NSMaxRange(edit.range)
         }
         spoken += text.substring(from: copied)
@@ -55,14 +59,14 @@ public struct KokoroText: Sendable, Equatable {
         let to = from + min(max(spokenRange.length, 0), length - from)
         let start: Int
         if let change = changes.first(where: { NSLocationInRange(from, $0.spoken) }) {
-            start = change.source.location
+            start = change.owner.location
         } else {
             start = unchanged(from, after: changes.last { NSMaxRange($0.spoken) <= from })
         }
         guard to > from else { return NSRange(location: min(start, sourceLength), length: 0) }
         let end: Int
         if let change = changes.first(where: { NSLocationInRange(to - 1, $0.spoken) }) {
-            end = NSMaxRange(change.source)
+            end = NSMaxRange(change.owner)
         } else {
             // Text removed just after the range is no part of it.
             end = unchanged(to, after: changes.last { NSMaxRange($0.spoken) < to })
@@ -77,14 +81,35 @@ public struct KokoroText: Sendable, Equatable {
     }
 }
 
-/// What to write in place of each match of a pattern, or nil to leave it.
+/// A part of the source to write differently.
+private struct Edit {
+    let range: NSRange
+    let replacement: String
+    /// The source the new text stands for, which the highlight shows while it is spoken.
+    let owner: NSRange
+
+    init(_ range: NSRange, _ replacement: String, owner: NSRange? = nil) {
+        self.range = range
+        self.replacement = replacement
+        self.owner = owner ?? range
+    }
+}
+
+/// The edits to make at each match of a pattern.
 private struct Rule: Sendable {
     let pattern: NSRegularExpression
-    let replacement: @Sendable (NSTextCheckingResult, NSString) -> String?
+    let edits: @Sendable (NSTextCheckingResult, NSString) -> [Edit]
 
-    init(_ pattern: String, _ replacement: @escaping @Sendable (NSTextCheckingResult, NSString) -> String?) {
+    init(_ pattern: String, edits: @escaping @Sendable (NSTextCheckingResult, NSString) -> [Edit]) {
         self.pattern = try! NSRegularExpression(pattern: pattern)
-        self.replacement = replacement
+        self.edits = edits
+    }
+
+    /// A rule that writes something else in place of the whole match, or leaves it for nil.
+    init(_ pattern: String, _ replacement: @escaping @Sendable (NSTextCheckingResult, NSString) -> String?) {
+        self.init(pattern) { match, text in
+            replacement(match, text).map { [Edit(match.range, $0)] } ?? []
+        }
     }
 }
 
@@ -92,50 +117,117 @@ private struct Rule: Sendable {
 private let number = #"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)"#
 
 /// A number is not taken from the middle of a version, a date, a time or a longer number.
-private let numberStart = #"(?<![0-9.:]|[0-9],)"#
+private let numberStart = #"(?<![0-9]|[0-9][.:,])"#
+
+/// What may join a number to the word after it.
+private let hyphens = "[-‐‑]"
+
+private let magnitude = #"(?i:hundred|thousand|million|billion|trillion)\b"#
+
+/// Magnitudes written against the number, as in "$3.5m".
+private let shortMagnitudes = [
+    "k": "thousand", "m": "million", "mn": "million", "bn": "billion", "tn": "trillion",
+]
 
 private let currencies = ["$": "dollar", "£": "pound", "€": "euro"]
+
+/// Characters that Kokoro cannot read: letters of other scripts and emoji, each of which comes out as
+/// a stray syllable, and the invisible breaks found in books, which garble the word around them.
+private let unreadable =
+    #"(?:[[\p{L}\p{M}]--[\p{Latin}\p{Common}\p{Inherited}]]"#
+    + #"|[\p{Emoji_Presentation}[\p{Extended_Pictographic}--[©®‼⁉™]]]"#
+    + #"|[\x{200D}\x{FE0F}\x{20E3}\x{E0020}-\x{E007F}\x{AD}\x{200B}\x{2060}\x{FEFF}])"#
 
 /// The digits after a decimal point are said one at a time.
 private func spacedDigits(_ digits: String) -> String {
     digits.map(String.init).joined(separator: " ")
 }
 
+/// Kokoro says the currency's name straight after the number, and is silent for most decimals, so
+/// amounts are written out in the order they are said: "$3.5m" as "3 point 5 million dollars".
+private func money(_ match: NSTextCheckingResult, _ text: NSString) -> [Edit] {
+    func part(_ group: Int) -> String? {
+        let range = match.range(at: group)
+        return range.location == NSNotFound ? nil : text.substring(with: range)
+    }
+    let unit = currencies[part(1)!]!
+    let (whole, decimals, short, words) = (part(2)!, part(3), part(4), part(6))
+    // "a $5 million-dollar deal" already names the unit.
+    let named =
+        text.substring(from: NSMaxRange(match.range))
+        .range(of: "^(?:\\s+|\(hyphens))\(unit)s?\\b", options: [.regularExpression, .caseInsensitive]) != nil
+    let amountEnd = match.range(at: decimals == nil ? 2 : 3)
+    let amountRange = NSRange(
+        location: match.range.location, length: NSMaxRange(amountEnd) - match.range.location)
+
+    // Cents are read as they stand: "3 dollars 50".
+    if let decimals, decimals.count == 2, short == nil, words == nil, !named {
+        let amount = "\(whole) \(unit)\(whole == "1" ? "" : "s")"
+        // A leading zero would be read out.
+        let cents = Int(decimals) ?? 0
+        return [Edit(amountRange, cents == 0 ? amount : "\(amount) \(cents)")]
+    }
+    // A whole number of dollars is read well as it is.
+    if decimals == nil, short == nil, words == nil, !named { return [] }
+
+    let amount = decimals.map { "\(whole) point \(spacedDigits($0))" } ?? whole
+    let plural = named ? "" : " \(unit)s"
+    if let short {
+        return [
+            Edit(amountRange, amount),
+            Edit(match.range(at: 4), " \(shortMagnitudes[short.lowercased()]!)\(plural)"),
+        ]
+    }
+    if words != nil {
+        var edits = [Edit(amountRange, amount)]
+        let joint = match.range(at: 5)
+        if !text.substring(with: joint).allSatisfy(\.isWhitespace) { edits.append(Edit(joint, " ")) }
+        if !named {
+            // The unit is said after the last word of the magnitude, and is shown with it.
+            let last = text.range(of: "[A-Za-z]+$", options: .regularExpression, range: match.range(at: 6))
+            edits.append(Edit(NSRange(location: NSMaxRange(match.range), length: 0), plural, owner: last))
+        }
+        return edits
+    }
+    // Letters stuck to the amount must not run into the unit.
+    let next = text.substring(from: NSMaxRange(match.range)).first
+    let gap = !named && next?.isLetter == true ? " " : ""
+    return [Edit(amountRange, amount + plural + gap)]
+}
+
 private let tensWords = [
     "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
 ]
 
+/// What is rewritten, in order: the higher of two rules that match the same text has it.
 private let rules: [Rule] = [
-    // Money in millions and the like, where the unit is said last.
+    // Times with a dot, "7.30 pm", which would be read as decimals.
     Rule(
-        #"([$£€])("# + number + #")(?:\.([0-9]+))?((?:\s+(?i:hundred|thousand|million|billion|trillion)\b)+)"#
+        #"(?<![0-9]|[0-9][.:]|[$£€])([0-9]{1,2})\.([0-5][0-9])(?=\s?(?i:[ap]\.m\.|[ap]m\b))"#
     ) { match, text in
-        var amount = text.substring(with: match.range(at: 2))
-        if match.range(at: 3).location != NSNotFound {
-            amount += " point " + spacedDigits(text.substring(with: match.range(at: 3)))
-        }
-        let magnitude = text.substring(with: match.range(at: 4))
-        let unit = currencies[text.substring(with: match.range(at: 1))]!
-        // "a $5 million-dollar deal" already names the unit.
-        let rest = text.substring(from: NSMaxRange(match.range))
-        let namesUnit = rest.range(of: "^[-‐]\(unit)", options: [.regularExpression, .caseInsensitive])
-        return namesUnit == nil ? "\(amount)\(magnitude) \(unit)s" : amount + magnitude
+        let hour = text.substring(with: match.range(at: 1))
+        let minutes = text.substring(with: match.range(at: 2))
+        // As said aloud: "7 pm", "7 oh 5 pm".
+        if minutes == "00" { return hour }
+        return minutes.hasPrefix("0") ? "\(hour) oh \(minutes.dropFirst())" : "\(hour) \(minutes)"
     },
-    // Money with cents, which is otherwise silent.
-    Rule(#"([$£€])("# + number + #")\.([0-9][0-9])(?![0-9]|\.[0-9])"#) { match, text in
-        let whole = text.substring(with: match.range(at: 2))
-        let cents = text.substring(with: match.range(at: 3))
-        let unit = currencies[text.substring(with: match.range(at: 1))]!
-        let amount = "\(whole) \(unit)\(whole == "1" ? "" : "s")"
-        // A leading zero would be read out.
-        return cents == "00" ? amount : "\(amount) \(Int(cents) ?? 0)"
-    },
-    // Decimals, which are otherwise silent.
-    Rule(numberStart + "(" + number + #")\.([0-9]+)(?![0-9]|\.[0-9])"#) { match, text in
+    // Money: the sign, the number, then perhaps "m" and the like, or words such as "million".
+    Rule(
+        #"([$£€])("# + number + #")(?:\.([0-9]+))?(?![0-9]|[.,][0-9])"#
+            + #"(?:((?i:k|mn|m|bn|tn))(?![\p{L}\p{N}])"#
+            + "|(\(hyphens)|\\s+)(\(magnitude)(?:(?:\\s+|\(hyphens))\(magnitude))*))?",
+        edits: money),
+    // Other decimals, which are otherwise silent. Those after a currency sign are left to the above.
+    Rule(numberStart + #"(?<![$£€])("# + number + #")\.([0-9]+)(?![0-9]|\.[0-9])"#) { match, text in
         let whole = text.substring(with: match.range(at: 1))
         return "\(whole) point \(spacedDigits(text.substring(with: match.range(at: 2))))"
     },
-    Rule(#"(?<=[0-9])%"#) { _, _ in " percent" },
+    // "%" after a number, with or without a space, is silent.
+    Rule(#"(?<=[0-9]|[0-9]\s)%"#) { match, text in
+        let before = text.substring(with: NSRange(location: match.range.location - 1, length: 1))
+        return before.first!.isWhitespace ? "percent" : " percent"
+    },
+    // "&" is silent.
     Rule("&") { match, text in
         func isJoined(_ location: Int) -> Bool {
             guard location >= 0, location < text.length else { return false }
@@ -160,14 +252,14 @@ private let rules: [Rule] = [
         ]
         return parts.compactMap { $0 }.joined(separator: " ")
     },
-    // "[a](b)" would be taken as a note on how to say "a".
-    Rule(#"(?<=\])\("#) { _, _ in " (" },
-    // Emoji and letters of other scripts, each of which comes out as a stray syllable.
-    Rule(
-        #"(?:[[\p{L}\p{M}]--[\p{Latin}\p{Common}\p{Inherited}]]"#
-            + #"|[\p{Emoji_Presentation}[\p{Extended_Pictographic}--[©®‼⁉™]]]"#
-            + #"|[\x{200D}\x{FE0F}\x{20E3}\x{E0020}-\x{E007F}])+"#
-    ) { _, _ in "" },
+    // "[a](b)" would be taken as a note on how to say "a". The two may only meet once what is between
+    // them has been removed.
+    Rule(#"(?<=\])(?="# + unreadable + #"*\()"#) { match, text in
+        let bracket = NSRange(location: match.range.location - 1, length: 1)
+        return [Edit(match.range, " ", owner: bracket)]
+    },
+    // What cannot be read at all.
+    Rule(unreadable + "+") { _, _ in "" },
 ]
 
 /// Cuts a text too long to speak in one go into two parts that together cover it, as near the middle

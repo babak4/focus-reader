@@ -31,6 +31,27 @@ private func halfTexts(_ text: String) -> [String] {
     ("a $2 billion-a-year firm", "a 2 billion dollars-a-year firm"),
     ("£5 million‐backed", "5 million pounds‐backed"),
     ("a $5 million-pound deal", "a 5 million dollars-pound deal"),
+    ("It was $3.5m.", "It was 3 point 5 million dollars."),
+    ("$3.5-million", "3 point 5 million dollars"),
+    (
+        "$1.5bn, £2k, €3tn and $4M",
+        "1 point 5 billion dollars, 2 thousand pounds, 3 trillion euros and 4 million dollars"
+    ),
+    ("£3mn", "3 million pounds"),
+    ("$0.5 or $3.999", "0 point 5 dollars or 3 point 9 9 9 dollars"),
+    ("$3.5x", "3 point 5 dollars x"),
+    ("$5-million, €5‑million", "5 million dollars, 5 million euros"),
+    ("a $5 million dollar deal", "a 5 million dollar deal"),
+    ("$5 million dollars and $5m dollars", "5 million dollars and 5 million dollars"),
+    ("€5 million-Europe-wide", "5 million euros-Europe-wide"),
+    ("$5 hundred-thousand", "5 hundred-thousand dollars"),
+    ("$3.50 dollars and $5 dollars", "3 point 5 0 dollars and 5 dollars"),
+    ("the gar\u{AD}den, a\u{200B}b\u{2060}c\u{FEFF}d", "the garden, abcd"),
+    ("[a]😀(b) [c]\u{AD}(d)", "[a] (b) [c] (d)"),
+    ("100 % sure", "100 percent sure"),
+    ("wait...3.5 miles, ratio:3.5", "wait...3 point 5 miles, ratio:3 point 5"),
+    ("At 7.30 pm, 11.45am or 9.15 a.m.", "At 7 30 pm, 11 45am or 9 15 a.m."),
+    ("7.05 P.M. and 7.00 pm", "7 oh 5 P.M. and 7 pm"),
     ("a £5 hundred thousand-pound house", "a 5 hundred thousand-pound house"),
     ("$3.5 million", "3 point 5 million dollars"),
     ("$3.50 million", "3 point 5 0 million dollars"),
@@ -53,7 +74,7 @@ func textIsRewrittenForKokoro(source: String, expected: String) {
     "Version 1.2.3 at 3:45, on 12.30.2026.",
     "The 1st, 11th, 12th, 13th, 19th, 20th, 111th and 120th.",
     "He paid $5, £20 and 1,000 in 1999 — “naïve café”, © (12-14).",
-    "100 % sure",
+    "$5, $1,000 and $1.2.3",
     // Full-width and Arabic-Indic digits.
     "$3.０５, ３.５, ５%, ２１st and $５ million",
     "$3.٠٥, ٣.٥, ٥%, ٢١st and $٥ million",
@@ -79,12 +100,55 @@ func textKokoroReadsWellIsLeftAlone(source: String) {
     #expect(source(of: "cost 3 doll", in: sentence) == "cost $3.50")
 }
 
-@Test func anAmountAndItsMagnitudeAreOneReplacement() {
-    let sentence = "Over $3.5 million now"
-    for part in ["3", "point", "million", "dollars"] {
-        #expect(source(of: part, in: sentence) == "$3.5 million")
+@Test func aMagnitudeKeepsItsOwnPlace() {
+    let sentence = "Over $3.5 million was paid"
+    for part in ["3", "point", "5"] {
+        #expect(source(of: part, in: sentence) == "$3.5")
     }
-    #expect(source(of: "now", in: sentence) == "now")
+    #expect(source(of: "million", in: sentence) == "million")
+    // The unit is said after the magnitude, and is shown with it.
+    #expect(source(of: "dollars", in: sentence) == "million")
+    #expect(source(of: "million dollars was", in: sentence) == "million was")
+    #expect(source(of: "was", in: sentence) == "was")
+    #expect(source(of: "million", in: "$3.5-million") == "million")
+    #expect(source(of: "million", in: "It was $3.5m.") == "m")
+}
+
+@Test func offsetsSurviveInvisibleCharacters() {
+    #expect(source(of: "garden", in: "the gar\u{AD}den path") == "gar\u{AD}den")
+    #expect(source(of: "path", in: "the gar\u{AD}den path") == "path")
+}
+
+/// Pseudorandom numbers that are the same on every run.
+private struct Seeded: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var mixed = (state ^ (state >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
+        return mixed ^ (mixed >> 31)
+    }
+}
+
+@Test func variedTextKeepsItsPlacesInOrder() {
+    let pieces = [
+        "$", "£", "1", "5", "21", ".", ",", ":", "-", "‑", " ", " ", " ", "m", "bn", "million", "hundred",
+        "dollars", "st", "%", "&", "[", "]", "(", ")", "pm", "😀", "中", "é", "word", "\u{AD}", "\u{200B}",
+    ]
+    var random = Seeded(state: 1)
+    for _ in 0..<3000 {
+        let count = Int.random(in: 0...14, using: &random)
+        let sentence = (0..<count).map { _ in pieces.randomElement(using: &random)! }.joined()
+        let text = KokoroText(sentence)
+        #expect(!text.spoken.contains("]("), "\(sentence)")
+        var last = (start: 0, end: 0)
+        for word in wordRanges(text.spoken) {
+            let range = text.sourceRange(of: word.range)
+            #expect(range.location >= last.start && NSMaxRange(range) >= last.end, "\(sentence)")
+            #expect(range.length >= 0 && NSMaxRange(range) <= sentence.utf16.count, "\(sentence)")
+            last = (range.location, NSMaxRange(range))
+        }
+    }
 }
 
 @Test func wordsAroundReplacementsKeepTheirPlace() {

@@ -1,4 +1,5 @@
 // The files a Kokoro voice needs: what they are called, and whether they are whole.
+import CryptoKit
 import Foundation
 
 public enum KokoroFileError: Error {
@@ -37,9 +38,21 @@ public func kokoroVoiceKey(id: String) -> String? {
     return key
 }
 
-/// Throws unless the file is a whole safetensors model with the expected names. The Kokoro package
-/// ends the process on most bad models, and speaks noise from one that is cut short.
+/// The digest of the listing of the Kokoro model's tensors: a line "name type shape" for each, in
+/// order of name, with the dimensions of the shape joined by commas.
+private let kokoroTensorDigest = "b5600ce01678c9f7df7e59fdad61de06f4b911517b9fc42cd6769a777f70d2e5"
+
+/// Far above the length of the model's own header, which is some 60 kB.
+private let longestHeader = 4 << 20
+
+/// Throws unless the file is a whole safetensors model with the expected names, types
+/// and shapes. The Kokoro package ends the process on most bad models, and speaks noise from one that is cut short.
 public func checkKokoroModel(at url: URL) throws {
+    try checkKokoroModel(at: url, tensorDigest: kokoroTensorDigest)
+}
+
+/// The check against another model's tensors, so that tests can use tiny files.
+func checkKokoroModel(at url: URL, tensorDigest: String) throws {
     try reading(url) { file, size in
         // An 8 byte header length, a JSON header, then the tensors.
         guard let start = try file.read(upToCount: 8), start.count == 8 else {
@@ -47,7 +60,7 @@ public func checkKokoroModel(at url: URL) throws {
         }
         let length = start.reversed().reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
         // Checked before reading, so that a wild length is never allocated.
-        guard length > 0, length <= size - 8,
+        guard length > 0, length <= size - 8, length <= longestHeader,
             let json = try file.read(upToCount: Int(length)),
             let header = try? JSONSerialization.jsonObject(with: json) as? [String: Any]
         else { throw KokoroFileError.damaged }
@@ -56,10 +69,17 @@ public func checkKokoroModel(at url: URL) throws {
         }
         // Subtracting, as adding to an end from the file could overflow.
         guard ends.max() == Int(size - 8 - length) else { throw KokoroFileError.damaged }
-        guard header["bert.encoder.albert_layer_groups.0.albert_layers.0.ffn.weight"] != nil else {
-            throw KokoroFileError.wrongModel
-        }
+        guard digest(ofTensorsIn: header) == tensorDigest else { throw KokoroFileError.wrongModel }
     }
+}
+
+private func digest(ofTensorsIn header: [String: Any]) -> String {
+    let listing = header.keys.filter { $0 != "__metadata__" }.sorted().map { name in
+        let tensor = header[name] as? [String: Any]
+        let shape = (tensor?["shape"] as? [Int])?.map(String.init).joined(separator: ",")
+        return "\(name) \(tensor?["dtype"] as? String ?? "") \(shape ?? "")\n"
+    }
+    return SHA256.hash(data: Data(listing.joined().utf8)).map { String(format: "%02x", $0) }.joined()
 }
 
 /// Throws unless the file is a whole voice: a .npy file of 510 x 1 x 256 four byte numbers. MLX
