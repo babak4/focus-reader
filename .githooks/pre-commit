@@ -1,0 +1,39 @@
+#!/bin/zsh
+# Lints, tests and builds before a commit that touches Swift or project files.
+# Turn on once per clone: git config core.hooksPath .githooks
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+# git --literal-pathspecs (some git apps use it) would stop '*.swift' matching, skipping the checks.
+unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+# Git apps may start hooks without Homebrew on the path.
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+
+checked=('*.swift' project.yml ReaderCore/Package.resolved .swift-format .githooks/pre-commit)
+
+[[ -n "$(git diff --cached --name-only --no-renames -- $checked)" ]] || exit 0
+
+loose="$(git diff --name-only -- $checked; git ls-files --others --exclude-standard -- $checked)"
+if [[ -n "$loose" ]]; then
+    print -u2 "pre-commit: these files have changes that are not staged, so the checks would not"
+    print -u2 "test what you are committing. Stage or stash them (git stash -k -u):"
+    print -u2 -- "$loose"
+    exit 1
+fi
+
+# Git points these at this repository, which would misdirect SwiftPM's own git calls.
+unset $(git rev-parse --local-env-vars)
+
+step() {
+    local name="$1" log
+    shift
+    print "pre-commit: $name"
+    log="$("$@" 2>&1)" || { print -u2 -- "$log"; print -u2 "pre-commit: $name failed"; exit 1; }
+}
+
+step "lint" swift format lint --strict --recursive \
+    App ReaderCore/Sources ReaderCore/Tests ReaderCore/Package.swift
+step "unit tests" swift test --package-path ReaderCore
+step "project" xcodegen generate --quiet
+step "app build" xcodebuild -project FocusReader.xcodeproj -scheme FocusReader \
+    -configuration Debug -derivedDataPath build -quiet build

@@ -27,6 +27,21 @@ Run the tests with:
 swift test --package-path ReaderCore
 ```
 
+A pre-commit hook runs the checks before each commit. Turn it on once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+When Swift or project files are staged, it lints them with swift-format, runs the unit tests and
+makes a Debug build of the app, and the first failure blocks the commit. It also blocks while any of
+those files has changes that are not staged, or is untracked, so that what is tested is what you
+commit. Other commits, such as only docs, are not checked. To fix the formatting:
+
+```sh
+swift format --in-place --recursive App ReaderCore/Sources ReaderCore/Tests ReaderCore/Package.swift
+```
+
 ## Use
 
 Open a book with the Open button, by dragging the file onto the window, or from Finder with Open
