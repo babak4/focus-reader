@@ -11,6 +11,15 @@ private let blockTags: Set<String> = [
 private let headingTags: Set<String> = ["h1", "h2", "h3", "h4", "h5", "h6"]
 private let italicTags: Set<String> = ["cite", "dfn", "em", "i"]
 private let boldTags: Set<String> = ["b", "strong"]
+/// `epub:type` values and DPUB-ARIA roles of footnotes and the sections that collect them.
+private let noteBodyTypes: Set<String> = [
+    "endnote", "endnotes", "footnote", "footnotes", "rearnote", "rearnotes",
+]
+private let noteBodyRoles: Set<String> = ["doc-endnote", "doc-endnotes", "doc-footnote"]
+/// Class names that books give to the marker pointing at a note.
+private let noteMarkerClasses = [
+    "fnanchor", "footnote-ref", "footnote-reference", "footnoteref", "noteref",
+]
 /// Elements whose contents are never shown.
 private let skippedTags: Set<String> = [
     "audio", "head", "script", "style", "table", "template", "title", "video",
@@ -59,7 +68,8 @@ private struct ParagraphBuilder {
         if isBlock { flush() }
         noteAnchor(element)
 
-        if try skippedTags.contains(tag) || isFootnoteMarker(element, tag: tag) {
+        if try skippedTags.contains(tag) || isFootnoteBody(element)
+            || isFootnoteMarker(element, tag: tag) {
             try noteAnchors(inside: element)
             return
         }
@@ -179,10 +189,28 @@ private struct ParagraphBuilder {
     }
 }
 
-/// A note reference: marked as one, or a link set in superscript.
+/// The space-separated values of an attribute.
+private func values(of attribute: String, on element: Element) throws -> [String] {
+    try element.attr(attribute).split(whereSeparator: \.isWhitespace).map(String.init)
+}
+
+private func isFootnoteBody(_ element: Element) throws -> Bool {
+    try values(of: "epub:type", on: element).contains(where: noteBodyTypes.contains)
+        || values(of: "role", on: element).contains(where: noteBodyRoles.contains)
+}
+
+/// A note reference: marked as one, a link that is only a bracketed number or symbol,
+/// or a link set in superscript.
 private func isFootnoteMarker(_ element: Element, tag: String) throws -> Bool {
-    if try element.attr("epub:type").split(whereSeparator: \.isWhitespace).contains("noteref")
-        || element.attr("role") == "doc-noteref" {
+    if try values(of: "epub:type", on: element).contains("noteref")
+        || values(of: "role", on: element).contains("doc-noteref") {
+        return true
+    }
+    if ["a", "span", "sup"].contains(tag), noteMarkerClasses.contains(where: element.hasClass) {
+        return true
+    }
+    if tag == "a", element.hasAttr("href"),
+       try element.text().wholeMatch(of: /\s*\[\s*([0-9]+|[*†‡§‖¶#]+)\s*\]\s*/) != nil {
         return true
     }
     let partner: String

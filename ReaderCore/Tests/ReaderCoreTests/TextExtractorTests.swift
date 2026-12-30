@@ -145,6 +145,75 @@ struct TextExtractorTests {
         #expect(try texts(html) == [text])
     }
 
+    @Test(arguments: [
+        "<a class='fnanchor' href='#Footnote_1'>[1]</a>",
+        "<a class='pginternal FNanchor' href='#Footnote_A'>[A]</a>",
+        "<a class='noteref' href='#n1'>1</a>",
+        "<a class='footnote-ref' href='#n1'>a</a>",
+        "<a class='footnoteref' href='#n1'>1</a>",
+        "<a class='footnote-reference' href='#n1'>1</a>",
+        "<sup class='footnote-ref'>1</sup>",
+        "<span class='fnanchor'>[1]</span>",
+    ])
+    func footnoteMarkersKnownByClassLeaveNoText(marker: String) throws {
+        #expect(try texts("<p>A claim\(marker). More.</p>") == ["A claim. More."])
+    }
+
+    @Test(arguments: [
+        "<a href='#n1'>[1]</a>",
+        "<a href='#n1'>[123]</a>",
+        "<a href='#n1'>[*]</a>",
+        "<a href='#n1'>[†]</a>",
+        "<a href='#n1'> [ ** ] </a>",
+        "<a href='#n1'><span>[</span>2<span>]</span></a>",
+    ])
+    func aLinkThatIsOnlyABracketedMarkLeavesNoText(marker: String) throws {
+        #expect(try texts("<p>A claim\(marker). More.</p>") == ["A claim. More."])
+    }
+
+    @Test(arguments: [
+        ("<p>It was <a href='#a'>[sic]</a> so.</p>", "It was [sic] so."),
+        ("<p>He <a href='#a'>[the Rat]</a> left.</p>", "He [the Rat] left."),
+        ("<p>See <a href='#a'>note [1]</a>.</p>", "See note [1]."),
+        ("<p>In <a href='#a'>1908</a>.</p>", "In 1908."),
+        ("<p>Item [1] and [*] stay.</p>", "Item [1] and [*] stay."),
+        ("<p>Item <a id='x'>[1]</a> stays.</p>", "Item [1] stays."),
+        ("<p>A <a class='reference' href='#a'>link</a>.</p>", "A link."),
+        ("<p class='noteref'>A whole paragraph.</p>", "A whole paragraph."),
+    ])
+    func bracketedProseAndOrdinaryLinksStay(html: String, text: String) throws {
+        #expect(try texts(html) == [text])
+    }
+
+    // MARK: Footnote bodies
+
+    @Test(arguments: [
+        "epub:type='footnote'", "epub:type='footnotes'", "epub:type='endnote'",
+        "epub:type='endnotes'", "epub:type='rearnote'", "epub:type='rearnotes'",
+        "epub:type='backmatter footnotes'", "role='doc-footnote'", "role='doc-endnote'",
+        "role='doc-endnotes'",
+    ])
+    func footnoteBodiesLeaveNoText(marking: String) throws {
+        let html = "<p>Before</p><aside \(marking) id='n'><p id='inner'>The note.</p></aside><p>After</p>"
+        #expect(try texts(html) == ["Before", "After"])
+        #expect(try anchors(html) == ["n": 1, "inner": 1])
+    }
+
+    @Test func aDocumentOfOnlyNotesHasNoParagraphs() throws {
+        let result = try extractParagraphs(
+            html: "<body epub:type='footnotes' id='b'><h2 id='h'>Notes</h2><p>One.</p></body>")
+        #expect(result.paragraphs.isEmpty)
+        #expect(result.anchors == ["b": 0, "h": 0])
+    }
+
+    @Test(arguments: [
+        "", "epub:type='bodymatter chapter'", "epub:type='sidebar'", "role='doc-chapter'",
+        "class='footnote-text'",
+    ])
+    func otherSectionsKeepTheirText(marking: String) throws {
+        #expect(try texts("<aside \(marking)><p>Kept.</p></aside>") == ["Kept."])
+    }
+
     // MARK: Tolerance and whitespace
 
     @Test func messyMarkupParsesCleanly() throws {
