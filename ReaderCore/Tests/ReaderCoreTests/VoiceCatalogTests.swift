@@ -11,6 +11,12 @@ private func voice(
         language: language, quality: quality)
 }
 
+private func kokoro(
+    _ name: String, _ key: String, _ language: String = "en-US", quality: Int = 1
+) -> VoiceInfo {
+    VoiceInfo(id: "kokoro.\(language).\(key)", name: name, language: language, quality: quality)
+}
+
 private let samantha = voice("Samantha")
 private let daniel = voice("Daniel", "en-GB")
 private let karen = voice("Karen", "en-AU", kind: "super-compact")
@@ -95,5 +101,55 @@ struct VoiceCatalogTests {
 
         #expect(resolveVoice(saved: gone, usable: list, region: "GB")?.id == daniel.id)
         #expect(resolveVoice(saved: nil, usable: list, region: "US")?.id == samantha.id)
+    }
+
+    @Test func kokoroVoicesAreListedAndAlwaysSaySo() {
+        let list = usable([
+            kokoro("George", "bm_george", "en-GB"),
+            kokoro("Heart", "af_heart", quality: 3),
+            kokoro("Bella (Kokoro)", "af_bella"),
+            samantha,
+        ])
+
+        #expect(list.map(\.name) == ["Bella (Kokoro)", "George (Kokoro)", "Heart (Kokoro)", "Samantha"])
+        #expect(list.allSatisfy { $0.id == samantha.id || $0.id.hasPrefix(kokoroVoicePrefix) })
+    }
+
+    @Test func kokoroVoicesInOtherLanguagesAreLeftOut() {
+        let list = usable([kokoro("Siwis", "ff_siwis", "fr-FR"), kokoro("Alpha", "jf_alpha", "ja-JP")])
+
+        #expect(list.isEmpty)
+    }
+
+    @Test func anAppleAndAKokoroVoiceOfOneNameStayApart() {
+        let apple = voice("Bella", quality: 2, kind: "enhanced", shown: "Bella (Enhanced)")
+        let neural = kokoro("Bella", "af_bella")
+
+        let list = usable([neural, voice("Cara"), apple])
+
+        #expect(list.map(\.name) == ["Bella", "Bella (Kokoro)", "Cara"])
+        #expect(list.map(\.id).prefix(2) == [apple.id, neural.id])
+    }
+
+    @Test func anyApplesVoiceIsTheDefaultOverABetterKokoroOne() {
+        let list = usable([kokoro("George", "bm_george", "en-GB", quality: 3), samantha])
+
+        #expect(defaultVoice(list, region: "GB")?.id == samantha.id)
+    }
+
+    @Test func aKokoroVoiceIsTheDefaultOnlyWhenThereIsNoApplesVoice() {
+        let george = kokoro("George", "bm_george", "en-GB")
+        let list = usable([kokoro("Heart", "af_heart"), george, voice("Moira", "en-IE")])
+
+        #expect(defaultVoice(list, region: "GB")?.id == george.id)
+    }
+
+    @Test func aSavedKokoroVoiceIsKeptUntilItIsRemoved() {
+        let heart = kokoro("Heart", "af_heart")
+        let with = usable([samantha, daniel, heart])
+        let without = usable([samantha, daniel])
+
+        #expect(resolveVoice(saved: heart.id, usable: with, region: "US")?.id == heart.id)
+        #expect(resolveVoice(saved: heart.id, usable: without, region: "US")?.id == samantha.id)
     }
 }

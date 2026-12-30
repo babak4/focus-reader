@@ -1,6 +1,6 @@
-// Which of the system's voices are offered, and which is used.
+// Which voices are offered, and which is used.
 
-/// A voice installed on this Mac.
+/// A voice installed on this Mac: one of Apple's, or a neural Kokoro voice.
 public struct VoiceInfo: Sendable, Identifiable {
     public let id, name, language: String
     /// 1 is the default quality, 2 enhanced and 3 premium.
@@ -18,36 +18,47 @@ public struct VoiceInfo: Sendable, Identifiable {
 /// identifier, because macOS swaps one version of a voice for another.
 public let failedVoiceSuffixes: Set<String> = ["en-IE.Moira"]
 
+/// Starts the identifier of every Kokoro voice, "kokoro.<language>.<key>".
+public let kokoroVoicePrefix = "kokoro."
+
+private let kokoroLabel = " (Kokoro)"
 private let systemVoicePrefix = "com.apple.voice."
 private let qualityLabels = [2: "Enhanced", 3: "Premium"]
 
-/// Apple's English voices, less those ending in an `excluded` suffix, in name order. A name
-/// says its quality only where the voice is installed at more than one.
+/// The English voices from Apple and Kokoro, less those ending in an `excluded` suffix, in name
+/// order. An Apple name says its quality only where the voice is installed at more than one;
+/// a Kokoro name always says it is Kokoro, to tell it from an Apple voice of the same name.
 public func usableVoices(_ all: [VoiceInfo], excluded: Set<String>) -> [VoiceInfo] {
     let offered = all.filter { voice in
-        voice.id.hasPrefix(systemVoicePrefix) && voice.language.hasPrefix("en-")
+        (voice.id.hasPrefix(systemVoicePrefix) || isKokoro(voice))
+            && voice.language.hasPrefix("en-")
             && !excluded.contains { voice.id.hasSuffix($0) }
     }
     let versions = Dictionary(grouping: offered, by: nameAndLanguage).mapValues(\.count)
     let named = offered.map { voice in
         var name = plainName(voice)
         let several = versions[nameAndLanguage(voice), default: 0] > 1
-        if several, let label = qualityLabels[voice.quality] {
+        if isKokoro(voice) {
+            name += kokoroLabel
+        } else if several, let label = qualityLabels[voice.quality] {
             name += " (\(label))"
         }
         return VoiceInfo(
             id: voice.id, name: name, language: voice.language, quality: voice.quality)
     }
-    return named.sorted {
-        (plainName($0), $0.language, $0.quality, $0.id)
-            < (plainName($1), $1.language, $1.quality, $1.id)
+    func order(_ voice: VoiceInfo) -> (String, Int, String, Int, String) {
+        (plainName(voice), isKokoro(voice) ? 1 : 0, voice.language, voice.quality, voice.id)
     }
+    return named.sorted { order($0) < order($1) }
 }
 
-/// The best quality, then the system's region (such as "GB"), then Samantha.
+/// An Apple voice before any Kokoro one, whatever their qualities: Kokoro needs downloaded files
+/// and far more of the Mac, so it is for the reader to choose. Then the best quality, the
+/// system's region (such as "GB") and Samantha.
 public func defaultVoice(_ usable: [VoiceInfo], region: String) -> VoiceInfo? {
-    func rank(_ voice: VoiceInfo) -> (Int, Int, Int) {
+    func rank(_ voice: VoiceInfo) -> (Int, Int, Int, Int) {
         (
+            isKokoro(voice) ? 0 : 1,
             voice.quality,
             voice.language.hasSuffix("-" + region) ? 1 : 0,
             voice.id.hasSuffix(".Samantha") ? 1 : 0
@@ -75,10 +86,15 @@ private func nameAndLanguage(_ voice: VoiceInfo) -> String {
     nameAndLanguage(voice.id)
 }
 
-/// The name without any quality the system has put after it.
+private func isKokoro(_ voice: VoiceInfo) -> Bool {
+    voice.id.hasPrefix(kokoroVoicePrefix)
+}
+
+/// The name without any quality or "Kokoro" put after it.
 private func plainName(_ voice: VoiceInfo) -> String {
-    for label in qualityLabels.values where voice.name.hasSuffix(" (\(label))") {
-        return String(voice.name.dropLast(label.count + 3))
+    let labels = qualityLabels.values.map { " (\($0))" } + [kokoroLabel]
+    for label in labels where voice.name.hasSuffix(label) {
+        return String(voice.name.dropLast(label.count))
     }
     return voice.name
 }
