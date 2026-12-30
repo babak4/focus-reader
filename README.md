@@ -61,3 +61,10 @@ The voices that come installed are plain. Apple offers better ones, free:
 Which voices highlight word by word has been checked only for the installed ones
 ([docs/voice-check.md](docs/voice-check.md)). If the highlight jumps in groups of words with a new
 voice, pick another.
+
+## Licence
+
+Copyright © 2026 Babak Tourani. Free for your own use, learning and classroom teaching. No
+commercial use, rollout in an organisation or changed copies without written permission.
+
+This is a custom licence, not an open source one. The full terms are in [LICENSE.md](LICENSE.md).
