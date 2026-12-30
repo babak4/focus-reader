@@ -88,6 +88,12 @@ struct TextExtractorTests {
             == ["Before after.", "image skipped", "Next"])
     }
 
+    @Test func anImageBeforeAnyTextComesFirst() throws {
+        let html = "<p id='p'><img src='a.png'/> After.</p><p>Next</p>"
+        #expect(try texts(html) == ["image skipped", "After.", "Next"])
+        #expect(try anchors(html) == ["p": 0])
+    }
+
     @Test(arguments: [
         "<svg xmlns='http://www.w3.org/2000/svg'><title>Cover</title><image xlink:href='c.jpg'/></svg>",
         "<div><svg viewBox='0 0 1 1'><image width='1' xlink:href='c.jpg'></image></svg></div>",
@@ -212,6 +218,68 @@ struct TextExtractorTests {
     ])
     func otherSectionsKeepTheirText(marking: String) throws {
         #expect(try texts("<aside \(marking)><p>Kept.</p></aside>") == ["Kept."])
+    }
+
+    @Test(arguments: [
+        "class='footnote'", "class='footnotes'", "class='x Footnote y'",
+    ])
+    func footnoteBodiesKnownByClassLeaveNoText(marking: String) throws {
+        let html = "<p>Before</p><div \(marking) id='n'><p id='inner'>The note.</p></div><p>After</p>"
+        #expect(try texts(html) == ["Before", "After"])
+        #expect(try anchors(html) == ["n": 1, "inner": 1])
+    }
+
+    @Test(arguments: ["footnote-text", "footnotes-intro", "has-footnotes"])
+    func classesThatOnlyMentionFootnotesKeepTheirText(name: String) throws {
+        #expect(try texts("<p class='\(name)'>Kept.</p>") == ["Kept."])
+    }
+
+    // MARK: Page numbers
+
+    @Test(arguments: [
+        "<span epub:type='pagebreak' id='pg'>12</span>",
+        "<span role='doc-pagebreak' id='pg'>12</span>",
+        "<span class='pagenum' id='pg'>[Pg 12]</span>",
+        "<span class='pageno' id='pg'>12</span>",
+        "<span class='x page-number' id='pg'>12</span>",
+        "<span class='pagenum'><a id='pg'></a>{12}</span>",
+    ])
+    func pageNumbersLeaveNoText(marker: String) throws {
+        let html = "<p>A long \(marker)sentence.</p>"
+        #expect(try texts(html) == ["A long sentence."])
+        #expect(try anchors(html) == ["pg": 0])
+    }
+
+    @Test func aPageNumberBetweenParagraphsPointsAtTheNextOne() throws {
+        let html = "<p>Zero</p><div class='pagenum' id='pg'>2</div><p>One</p>"
+        #expect(try texts(html) == ["Zero", "One"])
+        #expect(try anchors(html) == ["pg": 1])
+    }
+
+    @Test func aPageNumberDoesNotSplitTheTextAroundIt() throws {
+        #expect(try texts("<div>A long <div class='pagenum'>3</div> sentence.</div>")
+            == ["A long sentence."])
+    }
+
+    @Test(arguments: ["page", "pagenumbering", "title-page"])
+    func otherPageClassesKeepTheirText(name: String) throws {
+        #expect(try texts("<p class='\(name)'>Kept.</p>") == ["Kept."])
+    }
+
+    // MARK: Self-closed elements
+
+    @Test(arguments: ["<p/>", "<i/>", "<table/>"])
+    func aSelfClosedElementInTheBodyDoesNotSwallowOrRestyleTheText(element: String) throws {
+        let result = try paragraphs("<body>\(element)<p>One</p>\(element)<p>Two</p></body>")
+        #expect(result.map(\.text) == ["One", "Two"])
+        #expect(result.allSatisfy { $0.kind == .text && $0.emphasis.isEmpty })
+    }
+
+    @Test(arguments: ["<p/>", "<i/>", "<table/>"])
+    func aSelfClosedElementInsideTextLeavesTheRestUnchanged(element: String) throws {
+        let result = try paragraphs("<div>One \(element)two</div><p>Three</p>")
+        #expect(result.map(\.text).joined(separator: " ") == "One two Three")
+        #expect(result.allSatisfy { $0.emphasis.isEmpty })
     }
 
     // MARK: Tolerance and whitespace

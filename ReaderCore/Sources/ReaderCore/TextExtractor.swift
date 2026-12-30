@@ -16,6 +16,10 @@ private let noteBodyTypes: Set<String> = [
     "endnote", "endnotes", "footnote", "footnotes", "rearnote", "rearnotes",
 ]
 private let noteBodyRoles: Set<String> = ["doc-endnote", "doc-endnotes", "doc-footnote"]
+/// Class names of note bodies in books that mark them no other way.
+private let noteBodyClasses = ["footnote", "footnotes"]
+/// Class names that books give to a printed page number.
+private let pageNumberClasses = ["page-number", "pageno", "pagenum"]
 /// Class names that books give to the marker pointing at a note.
 private let noteMarkerClasses = [
     "fnanchor", "footnote-ref", "footnote-reference", "footnoteref", "noteref",
@@ -47,7 +51,7 @@ private struct ParagraphBuilder {
     private var emphasis: [(NSRange, Emphasis)] = []
     private var pendingSpace = false
     private var lineBreaks = 0  // in a row
-    private var images = 0  // noted after the text
+    private var images = 0  // met after some text, so noted once it ends
 
     // How many enclosing elements of each sort.
     private var headingDepth = 0
@@ -63,6 +67,12 @@ private struct ParagraphBuilder {
     }
 
     private mutating func walk(_ element: Element) throws {
+        // A page number can sit mid-sentence, so it must not even end a paragraph.
+        if try isPageNumber(element) {
+            noteAnchor(element)
+            try noteAnchors(inside: element)
+            return
+        }
         let tag = element.tagName().lowercased()
         let isBlock = blockTags.contains(tag)
         if isBlock { flush() }
@@ -146,10 +156,19 @@ private struct ParagraphBuilder {
         if lineBreaks == 2 { flush() }
     }
 
+    /// An image ahead of any text is noted at once; one among text waits until the text ends.
     private mutating func addImage() {
         resolveAnchors()
         lineBreaks = 0
-        images += 1
+        if text.isEmpty {
+            appendImageNote()
+        } else {
+            images += 1
+        }
+    }
+
+    private mutating func appendImageNote() {
+        paragraphs.append(Paragraph(kind: .imageNote, text: "image skipped"))
     }
 
     /// Ends the current paragraph, if it has anything in it.
@@ -159,7 +178,7 @@ private struct ParagraphBuilder {
                 kind: headingDepth > 0 ? .heading : .text, text: text, emphasis: emphasis))
         }
         for _ in 0..<images {
-            paragraphs.append(Paragraph(kind: .imageNote, text: "image skipped"))
+            appendImageNote()
         }
         text = ""
         length = 0
@@ -197,6 +216,13 @@ private func values(of attribute: String, on element: Element) throws -> [String
 private func isFootnoteBody(_ element: Element) throws -> Bool {
     try values(of: "epub:type", on: element).contains(where: noteBodyTypes.contains)
         || values(of: "role", on: element).contains(where: noteBodyRoles.contains)
+        || noteBodyClasses.contains(where: element.hasClass)
+}
+
+private func isPageNumber(_ element: Element) throws -> Bool {
+    try values(of: "epub:type", on: element).contains("pagebreak")
+        || values(of: "role", on: element).contains("doc-pagebreak")
+        || pageNumberClasses.contains(where: element.hasClass)
 }
 
 /// A note reference: marked as one, a link that is only a bracketed number or symbol,
