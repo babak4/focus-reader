@@ -11,7 +11,8 @@ private let blockTags: Set<String> = [
 private let headingTags: Set<String> = ["h1", "h2", "h3", "h4", "h5", "h6"]
 private let italicTags: Set<String> = ["cite", "dfn", "em", "i"]
 private let boldTags: Set<String> = ["b", "strong"]
-/// `epub:type` values and DPUB-ARIA roles of footnotes and the sections that collect them.
+/// `epub:type` or `data-type` values and DPUB-ARIA roles of footnotes and the sections that
+/// collect them.
 private let noteBodyTypes: Set<String> = [
     "endnote", "endnotes", "footnote", "footnotes", "rearnote", "rearnotes",
 ]
@@ -67,8 +68,9 @@ private struct ParagraphBuilder {
     }
 
     private mutating func walk(_ element: Element) throws {
-        // A page number can sit mid-sentence, so it must not even end a paragraph.
-        if try isPageNumber(element) {
+        // Page numbers and hidden elements can sit mid-sentence, so neither may even end a
+        // paragraph.
+        if try element.hasAttr("hidden") || isPageNumber(element) {
             noteAnchor(element)
             try noteAnchors(inside: element)
             return
@@ -86,12 +88,16 @@ private struct ParagraphBuilder {
         switch tag {
         case "br":
             addLineBreak()
+        case "img" where isCalloutNumber(element):
+            break
         case "img", "image":
             addImage()
         case "svg":
             // A drawing's own labels are not book text; a wrapped picture is noted.
             try noteAnchors(inside: element)
             if try !element.select("image, img").isEmpty() { addImage() }
+        case "span" where isSpacer(element):
+            pendingSpace = true
         default:
             let heading = headingTags.contains(tag) ? 1 : 0
             let italic = italicTags.contains(tag) ? 1 : 0
@@ -108,6 +114,15 @@ private struct ParagraphBuilder {
             italicDepth -= italic
             boldDepth -= bold
         }
+    }
+
+    /// Some books draw the gap after a list number or a label with an empty styled span.
+    private func isSpacer(_ element: Element) -> Bool {
+        guard let last = text.last, last.isNumber || last == "." || last == ":" else {
+            return false
+        }
+        return element.getChildNodes().isEmpty && element.hasAttr("class")
+            && !["id", "epub:type", "role"].contains(where: element.hasAttr)
     }
 
     mutating func finish() -> (paragraphs: [Paragraph], anchors: [String: Int]) {
@@ -215,6 +230,7 @@ private func values(of attribute: String, on element: Element) throws -> [String
 
 private func isFootnoteBody(_ element: Element) throws -> Bool {
     try values(of: "epub:type", on: element).contains(where: noteBodyTypes.contains)
+        || values(of: "data-type", on: element).contains(where: noteBodyTypes.contains)
         || values(of: "role", on: element).contains(where: noteBodyRoles.contains)
         || noteBodyClasses.contains(where: element.hasClass)
 }
@@ -247,6 +263,13 @@ private func isFootnoteMarker(_ element: Element, tag: String) throws -> Bool {
     }
     // Only brackets and the like may sit outside the link or superscript.
     return try !element.select(partner).isEmpty() && !hasWords(element, outside: partner)
+}
+
+/// A code callout: a picture of a number, no bigger than a letter.
+private func isCalloutNumber(_ image: Element) -> Bool {
+    let sizes = ["width", "height"].compactMap { Int((try? image.attr($0)) ?? "") }
+    return sizes.count == 2 && sizes.allSatisfy { $0 <= 24 }
+        && (try? image.attr("alt"))?.wholeMatch(of: /\s*[0-9]+\s*/) != nil
 }
 
 private func hasWords(_ element: Element, outside selector: String) throws -> Bool {

@@ -197,7 +197,7 @@ struct TextExtractorTests {
         "epub:type='footnote'", "epub:type='footnotes'", "epub:type='endnote'",
         "epub:type='endnotes'", "epub:type='rearnote'", "epub:type='rearnotes'",
         "epub:type='backmatter footnotes'", "role='doc-footnote'", "role='doc-endnote'",
-        "role='doc-endnotes'",
+        "role='doc-endnotes'", "data-type='footnote'", "data-type='footnotes'",
     ])
     func footnoteBodiesLeaveNoText(marking: String) throws {
         let html = "<p>Before</p><aside \(marking) id='n'><p id='inner'>The note.</p></aside><p>After</p>"
@@ -264,6 +264,58 @@ struct TextExtractorTests {
     @Test(arguments: ["page", "pagenumbering", "title-page"])
     func otherPageClassesKeepTheirText(name: String) throws {
         #expect(try texts("<p class='\(name)'>Kept.</p>") == ["Kept."])
+    }
+
+    // MARK: Hidden content
+
+    @Test func aPageNumberHiddenBesideItsMarkerLeavesNoText() throws {
+        let marker = "<span aria-labelledby='pg' epub:type='pagebreak' id='page' role='doc-pagebreak'/>"
+            + "<span hidden='hidden' id='pg'>2</span>"
+        let html = "<p>\(marker)First words and \(marker)more.</p>"
+        #expect(try texts(html) == ["First words and more."])
+        #expect(try anchors(html) == ["page": 0, "pg": 0])
+    }
+
+    @Test func aHiddenBlockLeavesNoTextButKeepsItsIds() throws {
+        let html = "<p>Before</p><div hidden='' id='h'><p id='inner'>Unseen.</p></div><p>After</p>"
+        #expect(try texts(html) == ["Before", "After"])
+        #expect(try anchors(html) == ["h": 1, "inner": 1])
+    }
+
+    // MARK: Gaps and callouts
+
+    @Test(arguments: [("1.", "They"), ("From:", "Ann"), ("1", "THE")])
+    func anEmptyStyledSpanAfterAPointOrNumberIsAGap(before: String, after: String) throws {
+        let html = "<p>\(before)<span class='sp'/>\(after)</p>"
+        #expect(try texts(html) == ["\(before) \(after)"])
+    }
+
+    @Test(arguments: [
+        "rec<span class='sp'></span>ord", "re:<span class='x' id='p3'></span>ord",
+        "re:<span></span>ord", "re:<span epub:type='x' class='x'></span>ord",
+    ])
+    func otherEmptySpansDoNotSplitWords(markup: String) throws {
+        let text = try #require(try texts("<p>\(markup)</p>").first)
+        #expect(!text.contains(" "))
+    }
+
+    @Test(arguments: ["1", " 12 "])
+    func aCalloutDrawnAsATinyNumberedPictureLeavesNothing(number: String) throws {
+        let callout = "<img src='n.png' alt='\(number)' width='12' height='12'/>"
+        let html = "<pre>send(); <a href='#c' id='co'>\(callout)</a></pre><dl><dt>\(callout)</dt><dd>Why.</dd></dl>"
+        #expect(try texts(html) == ["send();", "Why."])
+        // Like any left-out content at a paragraph's end, the id falls to the next one.
+        #expect(try anchors(html) == ["co": 1])
+    }
+
+    @Test(arguments: [
+        "<img src='c.png' alt='A chart of 2 lines' width='12' height='12'/>",
+        "<img src='c.png' width='12' height='12'/>",
+        "<img src='page.png' alt='12'/>",
+        "<img src='page.png' alt='12' width='600' height='900'/>",
+    ])
+    func otherPicturesAreStillNoted(picture: String) throws {
+        #expect(try paragraphs(picture).map(\.kind) == [.imageNote])
     }
 
     // MARK: Self-closed elements
