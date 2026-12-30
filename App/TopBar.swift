@@ -2,6 +2,8 @@
 import ReaderCore
 import SwiftUI
 
+/// How tall the bar is. The panels that open from it are placed by this.
+let topBarHeight: CGFloat = 44
 private let voiceNameWidth: CGFloat = 130
 
 struct TopBar: View {
@@ -11,9 +13,9 @@ struct TopBar: View {
     let style: ReadingStyle
     /// The buttons are faded out, and the title and chapter stay.
     let hidden: Bool
+    /// The window is narrow, and Books is only its icon.
+    let narrow: Bool
     @Binding var contentsOpen: Bool
-
-    @State private var narrow = false
 
     var body: some View {
         let palette = style.palette
@@ -37,12 +39,7 @@ struct TopBar: View {
             .fading(hidden)
         }
         .padding(.horizontal, 20)
-        .frame(height: 44)
-        .onGeometryChange(for: Bool.self) {
-            $0.size.width < narrowWidth
-        } action: {
-            narrow = $0
-        }
+        .frame(height: topBarHeight)
     }
 
     /// In inverse colours, with a glow around it.

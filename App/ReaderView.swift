@@ -6,7 +6,7 @@ import SwiftUI
 /// How long the mouse rests during playback before the controls go.
 private let restTime: Duration = .seconds(1.5)
 /// A window narrower than this has a shorter speed slider and no word beside the books icon.
-let narrowWidth: CGFloat = 760
+private let narrowWidth: CGFloat = 760
 
 struct ReaderView: View {
     let model: AppModel
@@ -31,7 +31,8 @@ struct ReaderView: View {
             VStack(spacing: 0) {
                 TopBar(
                     model: model, book: book, session: session, style: style,
-                    hidden: controlsHidden, contentsOpen: $contentsOpen)
+                    hidden: controlsHidden, narrow: narrow,
+                    contentsOpen: $contentsOpen)
                 CurrentParagraph(session: session, style: style)
                 footer
             }

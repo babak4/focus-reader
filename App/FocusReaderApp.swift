@@ -129,7 +129,9 @@ private struct RootView: View {
                 .overlay(alignment: .topTrailing) {
                     if let panel = model.panel {
                         SettingsPanel(model: model, panel: panel, style: style)
-                            .padding(EdgeInsets(top: 40, leading: 0, bottom: 8, trailing: 20))
+                            .padding(
+                                EdgeInsets(
+                                    top: topBarHeight - 4, leading: 0, bottom: 8, trailing: 20))
                     }
                 }
                 .id(current.id)
