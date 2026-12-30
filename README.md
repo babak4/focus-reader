@@ -43,7 +43,8 @@ chapter's name lists the contents.
 | ⌘W | Close the book, then the window |
 | ⌘Q | Quit |
 
-Back, partway through a sentence or paragraph, goes to its start; pressed again, to the one before.
+Back goes to the start of the sentence or paragraph; pressed again, to the one before. While
+playing, the first three words still count as the start.
 After clicking a slider in the settings, the arrow keys move the slider until you press Esc.
 
 Settings and places are kept in `~/Library/Application Support/FocusReader`.

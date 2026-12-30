@@ -89,7 +89,7 @@ For speech, Ollama was considered and dropped: it is built for text models, and 
 | Sentence back / forward | ← / → | ◀ Sentence / Sentence ▶ |
 | Paragraph back / forward | ↑ / ↓ | ⏮ Para / Para ⏭ |
 
-- Back, mid-sentence or mid-paragraph, goes to its start; pressed at the start, it goes to the previous one.
+- Back, mid-sentence or mid-paragraph, goes to its start; pressed at the start, it goes to the previous one. While playing, the highlight leaves the first word too soon to press Back on it, so any of the first three words counts as the start; while paused only the first word does.
 - Movement crosses paragraph and chapter boundaries. Sentence back from a paragraph's first sentence goes to the previous paragraph's last sentence.
 - Jumping keeps the current state: playing continues from the new place, paused stays paused.
 

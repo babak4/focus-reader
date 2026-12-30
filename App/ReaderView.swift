@@ -52,7 +52,11 @@ struct ReaderView: View {
         }
         .onChange(of: session.state, initial: true) { wake() }
         .onChange(of: settingsOpen) { wake() }
-        .onChange(of: contentsOpen) { wake() }
+        .onChange(of: contentsOpen) {
+            // The text must not run on behind the list.
+            if contentsOpen { session.interrupt() } else { session.endInterruption() }
+            wake()
+        }
         .onDisappear { fading?.cancel() }
     }
 

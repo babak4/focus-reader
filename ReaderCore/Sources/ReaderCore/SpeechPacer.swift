@@ -123,7 +123,7 @@ public final class SpeechPacer: Pacer {
         else { return }
         // Some words really are that long, and their range stays within them.
         guard range.length <= longestWordRange
-            || location + range.length <= NSMaxRange(words[word].range)
+            || range.length <= NSMaxRange(words[word].range) - location
         else { return }
         show(word)
     }

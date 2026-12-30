@@ -34,6 +34,13 @@ struct Notice {
     }
     /// The window that shows the books.
     @ObservationIgnored weak var readerWindow: NSWindow?
+    /// Whether a window cannot be seen at all: minimised, hidden, covered or behind a lock screen.
+    /// Automated debug runs, whose window may well be covered, answer for themselves.
+    @ObservationIgnored var isOutOfSight: (NSWindow) -> Bool = {
+        !$0.occlusionState.contains(.visible)
+    }
+    /// Keeps the screen or the Mac from sleeping during playback.
+    @ObservationIgnored private var activity: (any NSObjectProtocol)?
 
     let speech: SpeechPacer
     /// Counts requests to open, so that only the latest is carried out.
@@ -102,6 +109,7 @@ struct Notice {
         session.waitAfterParagraph = settings.waitAfterParagraph
         session.voiceOn = settings.voiceOn
         session.onPlaceShouldSave = { [storage] in storage.savePlace($0, bookID: book.id) }
+        session.onAwakeChange = { [weak self] in self?.keepAwake($0) }
         shown += 1
         current = OpenBook(id: shown, book: book, session: session, silent: silent)
     }
@@ -187,6 +195,20 @@ struct Notice {
         guard speech.use(voiceID: voiceID, speed: speed) else { return }
         // A silent reader hears no difference, and should not be sent back.
         if current.session.voiceOn { current.session.restartSentence() }
+    }
+
+    private func keepAwake(_ need: ReaderSession.Awake?) {
+        let process = ProcessInfo.processInfo
+        if let activity { process.endActivity(activity) }
+        activity = need.map {
+            switch $0 {
+            case .screen:
+                process.beginActivity(
+                    options: .idleDisplaySleepDisabled, reason: "Reading silently")
+            case .system:
+                process.beginActivity(options: .idleSystemSleepDisabled, reason: "Reading aloud")
+            }
+        }
     }
 
     private func readVoices() {

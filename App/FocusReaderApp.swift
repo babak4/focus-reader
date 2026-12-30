@@ -135,8 +135,9 @@ private struct RootView: View {
     }
 }
 
-/// Tells the model which window the books are in, and puts the book away when that one closes,
-/// which ends the app only if no other window is open.
+/// Tells the model which window the books are in, pauses what can no longer be followed when that
+/// window goes out of sight or the Mac goes to sleep, and puts the book away when the window
+/// closes, which ends the app only if no other window is open. Nothing resumes by itself.
 private struct ReadingWindow: NSViewRepresentable {
     let model: AppModel
 
@@ -153,6 +154,13 @@ private final class ReadingWindowView: NSView {
     init(model: AppModel) {
         self.model = model
         super.init(frame: .zero)
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(
+            self, selector: #selector(sleeping), name: NSWorkspace.willSleepNotification,
+            object: nil)
+        workspace.addObserver(
+            self, selector: #selector(screensSleeping),
+            name: NSWorkspace.screensDidSleepNotification, object: nil)
     }
 
     required init?(coder: NSCoder) {
@@ -163,12 +171,33 @@ private final class ReadingWindowView: NSView {
         super.viewDidMoveToWindow()
         let center = NotificationCenter.default
         center.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
+        center.removeObserver(
+            self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
         // Kept when the view leaves, so that Cmd-W still knows the window.
         guard let window else { return }
         model.readerWindow = window
         center.addObserver(
             self, selector: #selector(closing), name: NSWindow.willCloseNotification,
             object: window)
+        center.addObserver(
+            self, selector: #selector(occlusionChanged),
+            name: NSWindow.didChangeOcclusionStateNotification, object: window)
+    }
+
+    @objc private func occlusionChanged(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, model.isOutOfSight(window)
+        else { return }
+        model.current?.session.pauseSilentReading()
+    }
+
+    /// The display can sleep with the Mac awake, and a voice is still heard then.
+    @objc private func screensSleeping() {
+        model.current?.session.pauseSilentReading()
+    }
+
+    /// Sleep stops listening too, which would otherwise pick up again on waking.
+    @objc private func sleeping() {
+        model.current?.session.pause()
     }
 
     @objc private func closing() {

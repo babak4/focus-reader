@@ -197,6 +197,17 @@ private let paragraph = Paragraph(text: "\(first) \(second)")
         #expect(rig.words == [2, 3])
     }
 
+    @Test func aRangeOfNoRealLengthIsIgnored() {
+        let rig = Rig()
+        rig.pacer.start(paragraph, fromWord: 0)
+        rig.engine.start()
+
+        rig.engine.onRange?(rig.engine.id, NSRange(location: 4, length: NSNotFound))
+        rig.engine.range(of: "been")
+
+        #expect(rig.words == [0, 3])
+    }
+
     @Test func aWordTooLongToBeAFaultIsStillHighlighted() {
         // Books join words with hyphens, or run them together, into one of any length.
         let word = String(repeating: "and-so-on-", count: 8)

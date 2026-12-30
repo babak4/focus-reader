@@ -21,7 +21,9 @@ import ReaderCore
 ///   `voice:next` picks the next voice; `about:show` opens the About panel, and `other:show` a
 ///   plain second window, which unlike a panel keeps the app running once the reader's is closed;
 ///   `front:x` keeps the window above other apps' windows, so that it is drawn while being
-///   measured; `close` presses the window's close button
+///   measured; `close` presses the window's close button; `cover:x` and `uncover:x` say the window
+///   has gone out of sight or come back, and `sleep:system` and `sleep:screens` that the Mac or
+///   its displays are going to sleep, all without anything of the sort happening
 /// - `-snapshot /path/out.png`: draw the window into this file and quit
 ///
 /// A run that acts or takes a snapshot has a voice that says nothing.
@@ -54,6 +56,8 @@ struct DebugOptions {
     /// Sets the scene, then carries out the actions and the snapshot once the window is up.
     @MainActor func run(_ model: AppModel) {
         guard isDebugRun else { return }
+        // Or whatever covers the window on the desktop would pause the run.
+        if isAutomated { model.isOutOfSight = { _ in false } }
         if arguments.contains("-dark") { model.storage.settings.dark = true }
         if arguments.contains("-light") { model.storage.settings.dark = false }
         if let size = value("-size").flatMap(Double.init) { model.storage.settings.size = size }
@@ -167,6 +171,17 @@ struct DebugOptions {
             window.orderFrontRegardless()
             try? await Task.sleep(for: .seconds(0.3))
             print("on screen: \(window.occlusionState.contains(.visible))")
+        case ("cover", _), ("uncover", _):
+            let covered = parts[0] == "cover"
+            model.isOutOfSight = { _ in covered }
+            NotificationCenter.default.post(
+                name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        case ("sleep", let what):
+            // The workspace's centre is this process's own, so only this app hears.
+            NSWorkspace.shared.notificationCenter.post(
+                name: what == "screens"
+                    ? NSWorkspace.screensDidSleepNotification : NSWorkspace.willSleepNotification,
+                object: NSWorkspace.shared)
         case ("about", _):
             NSApp.orderFrontStandardAboutPanel(nil)
         case ("other", _):

@@ -5,14 +5,23 @@ import Observation
 private let paragraphGap: TimeInterval = 0.5
 private let noteTime: TimeInterval = 1
 private let saveInterval: TimeInterval = 5
+/// While playing, this many words from the front of a sentence or paragraph count as its start.
+private let startingWords = 3
 
 @MainActor @Observable public final class ReaderSession {
     public enum State {
         case paused, playing, waiting, finished
     }
 
+    /// What playback needs kept from sleeping: the screen to read by, or the Mac to be heard.
+    public enum Awake {
+        case screen, system
+    }
+
     public private(set) var position: Position
-    public private(set) var state = State.paused
+    public private(set) var state = State.paused {
+        didSet { if state != oldValue { onAwakeChange?(awake) } }
+    }
     public private(set) var errorMessage: String?
 
     public var waitAfterParagraph = false
@@ -20,8 +29,10 @@ private let saveInterval: TimeInterval = 5
     /// silently from the same word.
     public var voiceOn = false {
         didSet {
+            guard voiceOn != oldValue else { return }
+            onAwakeChange?(awake)
             // In a pause between paragraphs or on a note, the next paragraph picks this up.
-            guard voiceOn != oldValue, active != nil else { return }
+            guard active != nil else { return }
             if voiceOn { position = navigator.sentenceStart(of: position) }
             run()
         }
@@ -29,6 +40,8 @@ private let saveInterval: TimeInterval = 5
 
     /// Called with the place to reopen the book at.
     public var onPlaceShouldSave: ((Position) -> Void)?
+    /// Called when what is to be kept awake may have changed; nil is nothing.
+    public var onAwakeChange: ((Awake?) -> Void)?
 
     private let book: Book
     private let navigator: Navigator
@@ -40,6 +53,8 @@ private let saveInterval: TimeInterval = 5
     /// Cancels the pause between paragraphs or the time on a note.
     private var cancelDelay: (() -> Void)?
     private var cancelSave: (() -> Void)?
+    /// Whether `endInterruption` is to carry on playing.
+    private var interrupted = false
 
     public init(book: Book, start: Position, silent: Pacer, speech: Pacer, scheduler: Scheduler) {
         let navigator = Navigator(book: book)
@@ -60,6 +75,11 @@ private let saveInterval: TimeInterval = 5
     /// The shares of the chapter and of the book that are behind the reader.
     public var progress: (chapter: Double, book: Double) { navigator.progress(at: position) }
 
+    private var awake: Awake? {
+        guard state == .playing else { return nil }
+        return voiceOn ? .system : .screen
+    }
+
     public func togglePlay() {
         switch state {
         case .playing:
@@ -73,9 +93,30 @@ private let saveInterval: TimeInterval = 5
         play()
     }
 
+    /// Also calls off carrying on after an interruption.
     public func pause() {
+        interrupted = false
         guard state == .playing else { return }
         rest(.paused)
+    }
+
+    /// For when the text goes out of sight: silent reading stops, and a voice carries on.
+    public func pauseSilentReading() {
+        if !voiceOn { pause() }
+    }
+
+    /// Pauses while something else is looked at, until `endInterruption`.
+    public func interrupt() {
+        guard state == .playing else { return }
+        rest(.paused)
+        interrupted = true
+    }
+
+    /// Carries on if `interrupt` stopped playback and nothing has paused it since.
+    public func endInterruption() {
+        guard interrupted else { return }
+        interrupted = false
+        if state == .paused { togglePlay() }
     }
 
     public func restartSentence() {
@@ -86,7 +127,8 @@ private let saveInterval: TimeInterval = 5
     }
 
     public func sentenceBack() {
-        move(to: navigator.sentenceBack(from: position))
+        let start = navigator.sentenceStart(of: position)
+        move(to: navigator.sentenceBack(from: placeForBack(from: start)))
     }
 
     public func sentenceForward() {
@@ -95,7 +137,9 @@ private let saveInterval: TimeInterval = 5
     }
 
     public func paragraphBack() {
-        move(to: navigator.paragraphBack(from: position))
+        var start = position
+        start.word = 0
+        move(to: navigator.paragraphBack(from: placeForBack(from: start)))
     }
 
     public func paragraphForward() {
@@ -106,6 +150,12 @@ private let saveInterval: TimeInterval = 5
 
     public func jump(to place: Position) {
         move(to: navigator.clamp(place))
+    }
+
+    /// Where Back counts from. A playing highlight leaves a first word too soon to press Back on
+    /// it, so just past `start` is still there.
+    private func placeForBack(from start: Position) -> Position {
+        state == .playing && position.word - start.word < startingWords ? start : position
     }
 
     private func move(to place: Position) {
