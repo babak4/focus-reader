@@ -1,5 +1,6 @@
 // How the reading window looks: the fonts on offer, the reader's choices and the colours.
 import AppKit
+import ReaderCore
 
 /// The fonts on offer, which all come with macOS.
 enum ReadingFont: String, CaseIterable {
@@ -24,13 +25,20 @@ enum ReadingFont: String, CaseIterable {
     }
 }
 
-/// How the text looks. The defaults are those of a first launch.
+/// How the text looks.
 struct ReadingStyle: Equatable {
-    var font = ReadingFont.georgia
-    var size = 23.0
-    var dark = false
-    var linesAbove = 1
-    var linesBelow = 2
+    let font: ReadingFont
+    let size: Double
+    let dark: Bool
+    let linesAbove, linesBelow: Int
+
+    init(_ settings: ReaderCore.Settings, systemDark: Bool) {
+        font = ReadingFont(rawValue: settings.font) ?? .georgia
+        size = settings.size
+        dark = settings.dark ?? systemDark
+        linesAbove = settings.linesAbove
+        linesBelow = settings.linesBelow
+    }
 
     var palette: Palette { dark ? .dark : .light }
 }

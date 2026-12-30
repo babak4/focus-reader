@@ -1,0 +1,233 @@
+// What is kept between runs: the reader's settings and the books recently read, as JSON files.
+import Foundation
+import Observation
+
+private let settingsFile = "settings.json"
+private let recentsFile = "recents.json"
+private let bookStart = Position(chapter: 0, paragraph: 0, word: 0)
+
+/// The reader's choices. The defaults are those of a first launch.
+public struct Settings: Codable, Equatable, Sendable {
+    public static let sizes = 16.0...34.0
+    public static let speeds = 80...500
+    public static let listenSpeeds = 0.5...2.0
+    public static let lineCounts = 0...5
+
+    public var font = "Georgia"
+    public var size = 23.0
+    /// Nil until chosen: the theme follows the system.
+    public var dark: Bool?
+    /// Words a minute when reading silently.
+    public var wpm = 200
+    /// A multiple of the voice's own pace.
+    public var listenSpeed = 1.0
+    public var linesAbove = 1
+    public var linesBelow = 2
+    public var waitAfterParagraph = false
+    public var voiceOn = false
+    public var voiceID: String?
+
+    public init() {}
+
+    /// Each field that is missing or unreadable keeps its default, so that a file written by
+    /// another version still counts.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        values.read(.font, into: &font)
+        values.read(.size, into: &size)
+        values.read(.dark, into: &dark)
+        values.read(.wpm, into: &wpm)
+        values.read(.listenSpeed, into: &listenSpeed)
+        values.read(.linesAbove, into: &linesAbove)
+        values.read(.linesBelow, into: &linesBelow)
+        values.read(.waitAfterParagraph, into: &waitAfterParagraph)
+        values.read(.voiceOn, into: &voiceOn)
+        values.read(.voiceID, into: &voiceID)
+    }
+
+    /// With every number brought within its range.
+    var clamped: Settings {
+        var settings = self
+        settings.size = size.clamped(to: Self.sizes)
+        settings.wpm = wpm.clamped(to: Self.speeds)
+        settings.listenSpeed = listenSpeed.clamped(to: Self.listenSpeeds)
+        settings.linesAbove = linesAbove.clamped(to: Self.lineCounts)
+        settings.linesBelow = linesBelow.clamped(to: Self.lineCounts)
+        return settings
+    }
+}
+
+/// A book that has been opened, and where its reader stopped.
+public struct RecentBook: Codable, Identifiable, Sendable {
+    public let id, title: String
+    public var bookmark: Data
+    public var place: Position
+    public var lastOpened: Date
+    /// The share of the book's words before `place`.
+    public var progress: Double
+
+    init(
+        id: String, title: String, bookmark: Data, place: Position, lastOpened: Date,
+        progress: Double
+    ) {
+        self.id = id
+        self.title = title
+        self.bookmark = bookmark
+        self.place = place
+        self.lastOpened = lastOpened
+        self.progress = progress
+    }
+
+    /// Only the id is needed; any other field that is missing or unreadable takes a default.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        var title = ""
+        values.read(.title, into: &title)
+        self.title = title
+        bookmark = Data()
+        place = bookStart
+        lastOpened = .distantPast
+        progress = 0
+        values.read(.bookmark, into: &bookmark)
+        values.read(.place, into: &place)
+        values.read(.lastOpened, into: &lastOpened)
+        values.read(.progress, into: &progress)
+    }
+
+    /// Where the file is now, even if moved or renamed. Nil if it cannot be found.
+    public var fileURL: URL? {
+        var isStale = false
+        guard let url = try? URL(
+            resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
+            bookmarkDataIsStale: &isStale),
+            FileManager.default.fileExists(atPath: url.path)
+        else { return nil }
+        return url
+    }
+}
+
+/// Reads the files once, then writes each change at once.
+@MainActor @Observable public final class Storage {
+    public var settings: Settings {
+        get { stored }
+        set {
+            let settings = newValue.clamped
+            guard settings != stored else { return }
+            stored = settings
+            write(settings, to: settingsFile)
+        }
+    }
+
+    /// The most recently opened first.
+    public private(set) var recents: [RecentBook]
+
+    private var stored: Settings
+    private let directory: URL
+    /// The book last opened, to work out how far through it a place is.
+    @ObservationIgnored private var reading: (id: String, navigator: Navigator)?
+
+    public init(directory: URL) {
+        self.directory = directory
+        let settings = Self.read(Settings.self, from: directory.appending(path: settingsFile))
+        stored = (settings ?? Settings()).clamped
+
+        let file = directory.appending(path: recentsFile)
+        let entries = Self.read([Entry].self, from: file) ?? []
+        recents = entries.compactMap(\.book)
+        // The next write will drop what could not be read, so a copy is kept.
+        if recents.count < entries.count {
+            try? FileManager.default.copyItem(at: file, to: Self.asidePath(for: file))
+        }
+    }
+
+    /// Lists the book as the latest read, and returns the saved place, or the start.
+    public func opened(_ book: Book, at url: URL) throws -> Position {
+        let bookmark = try url.bookmarkData()
+        let navigator = Navigator(book: book)
+        reading = (book.id, navigator)
+        let place = navigator.clamp(recents.first { $0.id == book.id }?.place ?? bookStart)
+        recents.removeAll { $0.id == book.id }
+        recents.insert(
+            RecentBook(
+                id: book.id, title: book.title, bookmark: bookmark, place: place,
+                lastOpened: .now, progress: navigator.progress(at: place).book),
+            at: 0)
+        write(recents, to: recentsFile)
+        return place
+    }
+
+    public func savePlace(_ p: Position, bookID: String) {
+        guard let index = recents.firstIndex(where: { $0.id == bookID }) else { return }
+        var entry = recents[index]
+        entry.place = p
+        if let reading, reading.id == bookID {
+            entry.place = reading.navigator.clamp(p)
+            entry.progress = reading.navigator.progress(at: entry.place).book
+        }
+        guard entry.place != recents[index].place else { return }
+        recents[index] = entry
+        write(recents, to: recentsFile)
+    }
+
+    /// Forgets the book and its place. The file itself is not touched.
+    public func remove(bookID: String) {
+        recents.removeAll { $0.id == bookID }
+        write(recents, to: recentsFile)
+    }
+
+    /// An entry of the recent books file, empty if it makes no sense.
+    private struct Entry: Decodable {
+        let book: RecentBook?
+
+        init(from decoder: Decoder) {
+            book = try? RecentBook(from: decoder)
+        }
+    }
+
+    /// Nil if there is no file, or if it makes no sense, in which case it is moved aside.
+    private static func read<Value: Decodable>(_ type: Value.Type, from file: URL) -> Value? {
+        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        do {
+            return try JSONDecoder().decode(type, from: Data(contentsOf: file))
+        } catch {
+            try? FileManager.default.moveItem(at: file, to: asidePath(for: file))
+            return nil
+        }
+    }
+
+    /// A name ending in `.corrupt` that no earlier file has taken.
+    private static func asidePath(for file: URL) -> URL {
+        var aside = file.appendingPathExtension("corrupt")
+        var number = 1
+        while FileManager.default.fileExists(atPath: aside.path) {
+            number += 1
+            aside = file.appendingPathExtension("\(number).corrupt")
+        }
+        return aside
+    }
+
+    private func write(_ value: some Encodable, to name: String) {
+        do {
+            try FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: true)
+            try JSONEncoder().encode(value)
+                .write(to: directory.appending(path: name), options: .atomic)
+        } catch {
+            NSLog("Could not save %@: %@", name, error.localizedDescription)
+        }
+    }
+}
+
+private extension KeyedDecodingContainer {
+    /// Leaves `field` as it is if there is nothing readable under `key`.
+    func read<Value: Decodable>(_ key: Key, into field: inout Value) {
+        if let value = try? decode(Value.self, forKey: key) { field = value }
+    }
+}
+
+private extension Comparable {
+    func clamped(to range: ClosedRange<Self>) -> Self {
+        min(max(self, range.lowerBound), range.upperBound)
+    }
+}

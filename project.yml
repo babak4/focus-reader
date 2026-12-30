@@ -12,6 +12,18 @@ targets:
     sources: [App]
     dependencies:
       - package: ReaderCore
+    # Written by XcodeGen, to declare the books the app can open.
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: EPUB book
+            CFBundleTypeRole: Viewer
+            # Offered in Finder, without taking over from the reader's usual app.
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [org.idpf.epub-container]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.focusreader.app

@@ -14,6 +14,10 @@ struct ReaderView: View {
     var settingsOpen = false
     /// The Aa button was pressed.
     let onSettings: () -> Void
+    /// Esc was pressed, which puts the settings away.
+    let onEscape: () -> Void
+    /// The way back to the opening screen.
+    let onClose: () -> Void
 
     @State private var controlsHidden = false
     @State private var contentsOpen = false
@@ -33,8 +37,7 @@ struct ReaderView: View {
             }
         }
         .foregroundStyle(Color(nsColor: palette.text))
-        .preferredColorScheme(style.dark ? .dark : .light)
-        .background(KeyCatcher(onKey: press))
+        .background(KeyCatcher(settingsOpen: settingsOpen, onKey: press))
         .onContinuousHover(coordinateSpace: .global) { phase in
             switch phase {
             case .active(let place):
@@ -60,6 +63,11 @@ struct ReaderView: View {
             ChapterButton(book: book, session: session, isOpen: $contentsOpen)
                 .layoutPriority(1)
             Spacer(minLength: 12)
+            Button("Books", action: onClose)
+                .buttonStyle(.plain)
+                .padding(.trailing, 6)
+                .accessibilityLabel("Back to the books")
+                .fading(controlsHidden)
             Button("Aa", action: onSettings)
                 .buttonStyle(ReaderButtonStyle(palette: style.palette))
                 .accessibilityLabel("Reading settings")
@@ -96,6 +104,7 @@ struct ReaderView: View {
         case .sentenceForward: session.sentenceForward()
         case .paragraphBack: session.paragraphBack()
         case .paragraphForward: session.paragraphForward()
+        case .escape: onEscape()
         }
     }
 
@@ -205,7 +214,7 @@ private struct ContentsList: View {
 }
 
 private enum ReaderKey {
-    case playPause, sentenceBack, sentenceForward, paragraphBack, paragraphForward
+    case playPause, sentenceBack, sentenceForward, paragraphBack, paragraphForward, escape
 
     init?(_ event: NSEvent) {
         guard event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift])
@@ -216,6 +225,7 @@ private enum ReaderKey {
         case 124: self = .sentenceForward
         case 126: self = .paragraphBack
         case 125: self = .paragraphForward
+        case 53: self = .escape
         default: return nil
         }
     }
@@ -223,6 +233,7 @@ private enum ReaderKey {
 
 /// Takes the reading keys ahead of whatever has focus, so that no button swallows Space.
 private struct KeyCatcher: NSViewRepresentable {
+    let settingsOpen: Bool
     let onKey: (ReaderKey) -> Void
 
     func makeNSView(context: Context) -> KeyCatcherView {
@@ -230,11 +241,13 @@ private struct KeyCatcher: NSViewRepresentable {
     }
 
     func updateNSView(_ view: KeyCatcherView, context: Context) {
+        view.settingsOpen = settingsOpen
         view.onKey = onKey
     }
 }
 
 private final class KeyCatcherView: NSView {
+    var settingsOpen = false
     var onKey: ((ReaderKey) -> Void)?
     private var monitor: Any?
 
@@ -246,6 +259,13 @@ private final class KeyCatcherView: NSView {
         guard window != nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === window, let key = ReaderKey(event) else {
+                return event
+            }
+            // While the settings are open, a control there that has the keyboard keeps its
+            // keys, though a slider has no use for Space.
+            if settingsOpen, key != .escape, let control = window?.firstResponder as? NSControl,
+                !(control is KeyedSlider && key == .playPause)
+            {
                 return event
             }
             // Held arrows repeat; a held Space must not flicker between play and pause.

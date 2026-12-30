@@ -1,0 +1,266 @@
+import Foundation
+import Testing
+
+@testable import ReaderCore
+
+/// Two chapters; the whole book has eight words, three of them in the first sentence.
+private func book(_ id: String = "one", title: String = "Title") -> Book {
+    Book(
+        id: id, title: title,
+        chapters: [
+            Chapter(title: "A", paragraphs: [Paragraph(text: "One two three. Four five.")]),
+            Chapter(title: "B", paragraphs: [Paragraph(text: "Six seven eight.")]),
+        ],
+        toc: [])
+}
+
+private func at(_ chapter: Int, _ paragraph: Int, _ word: Int) -> Position {
+    Position(chapter: chapter, paragraph: paragraph, word: word)
+}
+
+/// A folder of its own for a storage directory and the files that stand for books.
+@MainActor private final class Folder {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    var directory: URL { root.appending(path: "storage") }
+
+    init() throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    func file(_ name: String) throws -> URL {
+        let url = root.appending(path: name)
+        try Data(name.utf8).write(to: url)
+        return url
+    }
+
+    /// A storage that has read whatever is on disk now.
+    func storage() -> Storage {
+        Storage(directory: directory)
+    }
+
+    func put(_ json: String, in name: String) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data(json.utf8).write(to: directory.appending(path: name))
+    }
+
+    func contents(of name: String) -> String? {
+        try? String(contentsOf: directory.appending(path: name), encoding: .utf8)
+    }
+}
+
+@MainActor struct StorageTests {
+    @Test func aNewStorageHasTheDefaultsAndNoBooks() throws {
+        let folder = try Folder()
+        let settings = folder.storage().settings
+
+        #expect(settings.font == "Georgia")
+        #expect(settings.size == 23)
+        #expect(settings.dark == nil)
+        #expect(settings.wpm == 200)
+        #expect(settings.listenSpeed == 1)
+        #expect(settings.linesAbove == 1)
+        #expect(settings.linesBelow == 2)
+        #expect(!settings.waitAfterParagraph)
+        #expect(!settings.voiceOn)
+        #expect(settings.voiceID == nil)
+        #expect(folder.storage().recents.isEmpty)
+    }
+
+    @Test func settingsAndPlacesSurviveAReload() throws {
+        let folder = try Folder()
+        let storage = folder.storage()
+        var settings = storage.settings
+        settings.font = "Verdana"
+        settings.size = 30
+        settings.dark = true
+        settings.wpm = 320
+        settings.listenSpeed = 1.5
+        settings.linesAbove = 0
+        settings.linesBelow = 5
+        settings.waitAfterParagraph = true
+        settings.voiceOn = true
+        settings.voiceID = "voice"
+        storage.settings = settings
+        _ = try storage.opened(book(), at: folder.file("a.epub"))
+        storage.savePlace(at(1, 0, 1), bookID: "one")
+
+        let reloaded = folder.storage()
+
+        #expect(reloaded.settings == settings)
+        #expect(reloaded.recents.map(\.id) == ["one"])
+        #expect(reloaded.recents[0].title == "Title")
+        #expect(reloaded.recents[0].place == at(1, 0, 1))
+        #expect(try reloaded.opened(book(), at: folder.file("a.epub")) == at(1, 0, 1))
+    }
+
+    @Test func aBookOpensAtItsStartTheFirstTime() throws {
+        let folder = try Folder()
+
+        let place = try folder.storage().opened(book(), at: folder.file("a.epub"))
+
+        #expect(place == at(0, 0, 0))
+    }
+
+    @Test func theSameFileUnderANewNameKeepsItsPlace() throws {
+        let folder = try Folder()
+        let storage = folder.storage()
+        _ = try storage.opened(book(), at: folder.file("a.epub"))
+        storage.savePlace(at(0, 0, 3), bookID: "one")
+
+        let renamed = try folder.file("b.epub")
+        let place = try storage.opened(book(), at: renamed)
+
+        #expect(place == at(0, 0, 3))
+        #expect(storage.recents.count == 1)
+        #expect(storage.recents[0].fileURL?.lastPathComponent == "b.epub")
+    }
+
+    @Test func theBookmarkFollowsAMovedFileAndGivesNothingForADeletedOne() throws {
+        let folder = try Folder()
+        let storage = folder.storage()
+        let url = try folder.file("a.epub")
+        _ = try storage.opened(book(), at: url)
+        let moved = folder.root.appending(path: "moved.epub")
+
+        try FileManager.default.moveItem(at: url, to: moved)
+        #expect(folder.storage().recents[0].fileURL?.lastPathComponent == "moved.epub")
+
+        try FileManager.default.removeItem(at: moved)
+        #expect(folder.storage().recents[0].fileURL == nil)
+    }
+
+    @Test func recentBooksAreNewestFirst() throws {
+        let folder = try Folder()
+        let storage = folder.storage()
+        _ = try storage.opened(book("one"), at: folder.file("a.epub"))
+        _ = try storage.opened(book("two"), at: folder.file("b.epub"))
+        #expect(storage.recents.map(\.id) == ["two", "one"])
+
+        _ = try storage.opened(book("one"), at: folder.file("a.epub"))
+
+        #expect(storage.recents.map(\.id) == ["one", "two"])
+        #expect(folder.storage().recents.map(\.id) == ["one", "two"])
+        #expect(storage.recents[0].lastOpened >= storage.recents[1].lastOpened)
+    }
+
+    @Test func theShareOfTheBookReadIsKeptWithThePlace() throws {
+        let folder = try Folder()
+        let storage = folder.storage()
+        _ = try storage.opened(book(), at: folder.file("a.epub"))
+        #expect(storage.recents[0].progress == 0)
+
+        storage.savePlace(at(1, 0, 1), bookID: "one")
+
+        #expect(folder.storage().recents[0].progress == 0.75)
+    }
+
+    @Test func aPlaceOutsideTheBookIsBroughtInside() throws {
+        let folder = try Folder()
+        let storage = folder.storage()
+        _ = try storage.opened(book(), at: folder.file("a.epub"))
+        storage.savePlace(at(9, 9, 9), bookID: "one")
+
+        #expect(try storage.opened(book(), at: folder.file("a.epub")) == at(1, 0, 2))
+    }
+
+    @Test func removingABookForgetsItsPlaceAndLeavesTheFile() throws {
+        let folder = try Folder()
+        let storage = folder.storage()
+        let url = try folder.file("a.epub")
+        _ = try storage.opened(book(), at: url)
+        storage.savePlace(at(1, 0, 0), bookID: "one")
+
+        storage.remove(bookID: "one")
+
+        #expect(folder.storage().recents.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        #expect(try storage.opened(book(), at: url) == at(0, 0, 0))
+    }
+
+    @Test func aPlaceForABookNotListedIsIgnored() throws {
+        let folder = try Folder()
+        let storage = folder.storage()
+
+        storage.savePlace(at(1, 0, 0), bookID: "gone")
+
+        #expect(storage.recents.isEmpty)
+    }
+
+    @Test(arguments: ["settings.json", "recents.json"])
+    func aCorruptFileIsKeptAsideAndTheDefaultsUsed(name: String) throws {
+        let folder = try Folder()
+        try folder.put("{ not json", in: name)
+
+        let storage = folder.storage()
+
+        #expect(storage.settings == Settings())
+        #expect(storage.recents.isEmpty)
+        #expect(folder.contents(of: name + ".corrupt") == "{ not json")
+    }
+
+    @Test func aSecondCorruptFileDoesNotReplaceTheFirst() throws {
+        let folder = try Folder()
+        try folder.put("first", in: "settings.json")
+        _ = folder.storage()
+        try folder.put("second", in: "settings.json")
+
+        _ = folder.storage()
+
+        #expect(folder.contents(of: "settings.json.corrupt") == "first")
+        #expect(folder.contents(of: "settings.json.2.corrupt") == "second")
+    }
+
+    @Test func missingAndUnknownKeysAndWrongKindsFallBackFieldByField() throws {
+        let folder = try Folder()
+        try folder.put(
+            #"{"size": 30, "wpm": "fast", "linesBelow": null, "shiny": true}"#,
+            in: "settings.json")
+
+        let settings = folder.storage().settings
+
+        var expected = Settings()
+        expected.size = 30
+        #expect(settings == expected)
+        #expect(folder.contents(of: "settings.json.corrupt") == nil)
+    }
+
+    @Test func numbersOutsideTheRangesAreClampedWhenReadAndWhenSet() throws {
+        let folder = try Folder()
+        try folder.put(
+            #"{"size": 3, "wpm": 9000, "listenSpeed": 0, "linesAbove": -2, "linesBelow": 40}"#,
+            in: "settings.json")
+        let storage = folder.storage()
+
+        #expect(storage.settings.size == 16)
+        #expect(storage.settings.wpm == 500)
+        #expect(storage.settings.listenSpeed == 0.5)
+        #expect(storage.settings.linesAbove == 0)
+        #expect(storage.settings.linesBelow == 5)
+
+        storage.settings.size = 99
+        storage.settings.wpm = 1
+        storage.settings.listenSpeed = 7
+
+        #expect(storage.settings.size == 34)
+        #expect(storage.settings.wpm == 80)
+        #expect(storage.settings.listenSpeed == 2)
+        #expect(folder.storage().settings == storage.settings)
+    }
+
+    @Test func oneDamagedEntryDoesNotLoseTheOtherBooks() throws {
+        let folder = try Folder()
+        let json = #"[{"title": "no id"}, {"id": "kept", "future": 1}]"#
+        try folder.put(json, in: "recents.json")
+
+        let recents = folder.storage().recents
+
+        #expect(recents.map(\.id) == ["kept"])
+        #expect(recents[0].place == at(0, 0, 0))
+        #expect(recents[0].progress == 0)
+        #expect(folder.contents(of: "recents.json.corrupt") == json)
+    }
+}
