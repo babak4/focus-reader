@@ -5,6 +5,17 @@ options:
 packages:
   ReaderCore:
     path: ReaderCore
+  # Exact versions, as git tracks no Package.resolved of the generated project to hold them.
+  KokoroSwift:
+    url: https://github.com/mlalma/kokoro-ios.git
+    exactVersion: 1.0.11
+  # The version KokoroSwift itself asks for.
+  MLXSwift:
+    url: https://github.com/ml-explore/mlx-swift.git
+    exactVersion: 0.30.2
+  MLXUtilsLibrary:
+    url: https://github.com/mlalma/MLXUtilsLibrary.git
+    exactVersion: 0.0.6
 targets:
   FocusReader:
     type: application
@@ -12,6 +23,14 @@ targets:
     sources: [App]
     dependencies:
       - package: ReaderCore
+      # A dynamic library, which the app is missing unless told to embed it.
+      - package: KokoroSwift
+        embed: true
+      # MLX, to load voices and limit its memory.
+      - package: MLXSwift
+        product: MLX
+      # The type of KokoroSwift's tokens: importing it compiles, but does not link, without this.
+      - package: MLXUtilsLibrary
     # Written by XcodeGen, to declare the books the app can open.
     info:
       path: App/Info.plist
@@ -34,3 +53,5 @@ targets:
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "-"
         ENABLE_APP_SANDBOX: NO
+        # MLX runs on Apple silicon, and a Release build would otherwise build for Intel too.
+        ARCHS: arm64

@@ -7,6 +7,9 @@ SWIFT_PATHS = App ReaderCore/Sources ReaderCore/Tests ReaderCore/Package.swift
 XCODEBUILD = xcodebuild -project FocusReader.xcodeproj -scheme FocusReader -derivedDataPath build -quiet
 # Set here so that a FILTER in the environment cannot narrow the tests; `make test FILTER=x` still does.
 FILTER =
+# Where Xcode keeps the app's package pins. Without the file it writes them into ReaderCore's, which
+# `make test` then writes back, so the two never agree.
+APP_PINS = FocusReader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 # Replacing or removing an app while it runs can crash it.
 not_running = @if /usr/sbin/lsof -a -d txt -t "$(APP)/Contents/MacOS/FocusReader" >/dev/null 2>&1; then \
 	echo "Focus Reader is running from $(INSTALL_DIR). Quit it, then try again." >&2; exit 1; fi
@@ -26,6 +29,8 @@ help:
 project:
 	@command -v xcodegen >/dev/null || { echo 'xcodegen is missing: brew install xcodegen' >&2; exit 1; }
 	xcodegen generate --quiet
+	@mkdir -p $(dir $(APP_PINS))
+	@test $(APP_PINS) -nt ReaderCore/Package.resolved || cp ReaderCore/Package.resolved $(APP_PINS)
 
 build: project
 	$(XCODEBUILD) -configuration Release build
