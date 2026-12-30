@@ -26,7 +26,7 @@ a note-taking tool, it does not open DRM-protected books, and it is only for the
 ## Install
 
 There is no ready-made download. You build the app on your own Mac, which takes a few minutes and
-needs no knowledge of Swift.
+needs no knowledge of Swift. The build needs about 1.5 GB of free disk space.
 
 1. Get what the build needs:
 
@@ -39,6 +39,14 @@ needs no knowledge of Swift.
      ```sh
      xcodebuild -downloadComponent MetalToolchain
      ```
+
+     If this command, or any later one, says that `xcodebuild` needs Xcode, point your Mac at the
+     full app, then run the command again:
+
+     ```sh
+     sudo xcode-select -s /Applications/Xcode.app
+     ```
+
    - [XcodeGen](https://github.com/yonaskolb/XcodeGen), installed with [Homebrew](https://brew.sh):
 
      ```sh
@@ -54,7 +62,7 @@ needs no knowledge of Swift.
 
 3. Build the app and copy it to Applications. The first build fetches the Swift packages it uses,
    among them KokoroSwift, MLX Swift and MisakiSwift, so it needs the internet. `make` itself comes
-   with Xcode.
+   with Xcode. The build prints many warnings about MLX, which are harmless.
 
    ```sh
    make install
@@ -67,15 +75,10 @@ needs no knowledge of Swift.
 The app is signed only to run on the Mac that built it, so to use it on another Mac, build it
 there.
 
-If the build says that `xcodebuild` needs Xcode, point your Mac at the full app, then build again:
-
-```sh
-sudo xcode-select -s /Applications/Xcode.app
-```
-
 ### Update
 
-Quit Focus Reader, then run this in the `focus-reader` folder. It replaces the old copy:
+Quit Focus Reader, then run this in the `focus-reader` folder. It replaces the old copy, and keeps
+your settings, places and Kokoro files:
 
 ```sh
 git pull
@@ -92,7 +95,8 @@ make uninstall
 
 This removes the app and leaves `~/Library/Application Support/FocusReader`, which holds your
 settings and places, and the Kokoro files if you installed them. Delete that folder too if you
-want. Your books are not touched.
+want. To remove only the Kokoro files (333 MB), run `./scripts/install-kokoro.sh --uninstall`, which
+keeps voices you added yourself. Your books are not touched.
 
 If you installed with `INSTALL_DIR`, give it again when you update or uninstall.
 

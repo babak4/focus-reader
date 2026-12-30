@@ -19,11 +19,14 @@ make format     # rewrites the Swift files in place
 make check      # lint, test, then debug
 make install    # Release build into /Applications, or INSTALL_DIR=folder; `make uninstall` removes it
 make hooks      # turn on the pre-commit hook, once per clone
+./scripts/install-kokoro.sh   # Kokoro's model and voices; --uninstall removes what it installed
+KOKORO_DIR=/path/folder ./scripts/install-kokoro.sh   # to try it elsewhere; the app does not look there
 ```
 
 The project and `App/Info.plist` are generated and untracked: change `project.yml`, not them, and run
-`make project` again after adding files to `App/`. A `FILTER` naming a test file also works:
-`LineWindowTests` has no suite, and `SpeechPacerTests` also runs `SpeechRateTests` from the same file.
+`make project` again after adding files to `App/`. The build is for Apple silicon only (`ARCHS`). A `FILTER`
+naming a test file also works: `LineWindowTests` has no suite, and `SpeechPacerTests` also runs
+`SpeechRateTests` from the same file.
 
 ## Architecture
 
@@ -65,9 +68,12 @@ Application Support. Not to be simplified away:
 - `project.yml` pins exact versions and embeds `KokoroSwift`, a dynamic library. `make project` copies
   ReaderCore's `Package.resolved` into the generated project, or Xcode's pins and the tests' never agree.
 - MLX's cache limit is 64 MB: left alone it grew to 11 GB.
-- The model and voice checks in `KokoroFiles`: the package crashes or speaks noise on bad files.
+- The model and voice checks in `KokoroFiles`: the package crashes or speaks noise on bad files. Only one
+  model is accepted, by a digest of its tensors' names, types and shapes, so a new model needs a new digest
+  there (and a new URL and checksum in the script).
 - Quitting waits for synthesis under way, or the process crashes. It cannot be cancelled part way.
-- The next sentence is prefetched, or there is a gap of up to a second or more.
+- The next sentence is prefetched, or there is a gap of up to a second or more. Prefetching stops at the
+  paragraph's end.
 - `KokoroText` rewrites what Kokoro drops or misreads (decimals, `%`, `&`, "21st") and maps it back.
 
 **Storage.** The session reports the place on a jump, on stopping and every 5 s while playing; `AppModel` also

@@ -47,7 +47,7 @@ install: build
 uninstall:
 	$(not_running)
 	rm -rf "$(APP)"
-	@echo 'Your settings and places remain in ~/Library/Application Support/FocusReader'
+	@echo 'Your settings and places, and any Kokoro voices, remain in ~/Library/Application Support/FocusReader'
 
 test:
 	swift test --package-path ReaderCore $(if $(FILTER),--filter "$(FILTER)")
