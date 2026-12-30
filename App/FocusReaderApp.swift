@@ -49,13 +49,20 @@ private struct FileCommands: Commands {
         if options.isDebugRun {
             return AppModel(
                 directory: options.storage,
-                engine: options.isAutomated ? SilentEngine() : HybridSpeechEngine())
+                engine: options.isAutomated ? SilentEngine() : voices())
         }
     #endif
     return AppModel(
         directory: .applicationSupportDirectory.appending(path: "FocusReader"),
-        engine: HybridSpeechEngine())
+        engine: voices())
 }()
+
+/// The engine that makes real sound.
+@MainActor private func voices() -> any SpeechEngine {
+    HybridSpeechEngine(
+        system: { SystemSpeechEngine() }, kokoro: { KokoroSpeechEngine() },
+        release: { $0.dropPrefetched() })
+}
 
 private final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Files opened from Finder or dropped on the Dock icon.
@@ -65,6 +72,15 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    /// Comes before anything is told that the app is quitting, so the place is saved before
+    /// Kokoro's wait for the sentence being made can hold the app up.
+    func applicationShouldTerminate(
+        _ sender: NSApplication
+    ) -> NSApplication.TerminateReply {
+        model.leaveBook()
+        return .terminateNow
     }
 
     /// Reached by quitting and by closing the window.

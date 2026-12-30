@@ -4,7 +4,7 @@ import Testing
 @testable import ReaderCore
 
 /// An engine that says nothing; a test reports what a real one would.
-@MainActor private final class FakeEngine: SpeechEngine {
+@MainActor final class FakeEngine: SpeechEngine {
     struct Request {
         let text: String
         let id: Int
@@ -19,6 +19,9 @@ import Testing
 
     private(set) var spoken: [Request] = []
     private(set) var speaking = false
+    private(set) var stops = 0
+    /// Called as `speak` begins, for a test to look around.
+    var onSpeak: (() -> Void)?
     /// What was asked to be made early, and how many utterances had been asked for by then.
     private(set) var prefetched: [(text: String, voiceID: String, speed: Double, after: Int)] = []
     /// A voice it cannot find, reported from inside `speak` as the real engine does.
@@ -27,6 +30,7 @@ import Testing
     var id: Int { spoken.last!.id }
 
     func speak(_ text: String, id: Int, voiceID: String, speed: Double) {
+        onSpeak?()
         spoken.append(Request(text: text, id: id, voiceID: voiceID, speed: speed))
         speaking = voiceID != missingVoice
         if !speaking { onError?(id, noVoiceMessage) }
@@ -37,6 +41,7 @@ import Testing
     }
 
     func stop() {
+        stops += 1
         speaking = false
     }
 

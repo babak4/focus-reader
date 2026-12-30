@@ -118,7 +118,8 @@ final class KokoroSpeechEngine: SpeechEngine {
     }
 
     /// Makes the speech for a sentence expected next, so that it can start without a gap. Only the
-    /// latest is kept.
+    /// latest is kept. A jump made while it is being made waits for it, as synthesis cannot be
+    /// interrupted.
     func prefetch(_ text: String, voiceID: String, speed: Double) {
         let request = Request(text: text, voiceID: voiceID, speed: speed)
         let spoken = KokoroText(text)
@@ -129,6 +130,12 @@ final class KokoroSpeechEngine: SpeechEngine {
             try await synthesizer.speech(for: spoken, voiceKey: key, speed: speed)
         }
         early = (request, task)
+    }
+
+    /// Lets go of speech made early, for when it will not be asked for.
+    func dropPrefetched() {
+        early?.task.cancel()
+        early = nil
     }
 
     /// Leaves speech made early, which the next paragraph may still want.
