@@ -53,6 +53,15 @@ private func halfTexts(_ text: String) -> [String] {
     ("At 7.30 pm, 11.45am or 9.15 a.m.", "At 7 30 pm, 11 45am or 9 15 a.m."),
     ("7.05 P.M. and 7.00 pm", "7 oh 5 P.M. and 7 pm"),
     ("a £5 hundred thousand-pound house", "a 5 hundred thousand-pound house"),
+    ("$5 mil\u{AD}lion", "5 million dollars"),
+    ("$3.5\u{AD}m", "3 point 5 million dollars"),
+    ("$3.5 mil\u{200B}lion and 2\u{2060}1st", "3 point 5 million dollars and twenty 1st"),
+    ("$5.5million, $5million", "5 point 5 million dollars, 5 million dollars"),
+    ("a $5million-dollar deal", "a 5 million-dollar deal"),
+    ("$5-10 million", "5 to 10 million dollars"),
+    ("$5–$10 million and $5–10 million", "5 to 10 million dollars and 5 to 10 million dollars"),
+    ("£3.5‑4.5 billion", "3 point 5 to 4 point 5 billion pounds"),
+    ("a $5-10 million-dollar deal", "a 5 to 10 million-dollar deal"),
     ("$3.5 million", "3 point 5 million dollars"),
     ("$3.50 million", "3 point 5 0 million dollars"),
     ("£1 Billion, €20 thousand.", "1 Billion pounds, 20 thousand euros."),
@@ -75,6 +84,7 @@ func textIsRewrittenForKokoro(source: String, expected: String) {
     "The 1st, 11th, 12th, 13th, 19th, 20th, 111th and 120th.",
     "He paid $5, £20 and 1,000 in 1999 — “naïve café”, © (12-14).",
     "$5, $1,000 and $1.2.3",
+    "$5-10, or $5–$10",
     // Full-width and Arabic-Indic digits.
     "$3.０５, ３.５, ５%, ２１st and $５ million",
     "$3.٠٥, ٣.٥, ٥%, ٢١st and $٥ million",
@@ -114,6 +124,23 @@ func textKokoroReadsWellIsLeftAlone(source: String) {
     #expect(source(of: "million", in: "It was $3.5m.") == "m")
 }
 
+@Test func wordsSplitByInvisibleCharactersKeepAllOfThemselves() {
+    let sentence = "$3.5\u{AD}m and $5 mil\u{AD}lion now"
+    // The soft hyphen goes with the text on either side of it.
+    #expect(source(of: "3 point 5", in: sentence) == "$3.5\u{AD}")
+    #expect(source(of: "million dollars and", in: sentence) == "\u{AD}m and")
+    #expect(source(of: "million dollars now", in: sentence) == "mil\u{AD}lion now")
+    #expect(source(of: "word", in: "a \u{AD}word\u{AD} b") == "\u{AD}word\u{AD}")
+}
+
+@Test func theEndsOfARangeKeepTheirPlaces() {
+    let sentence = "Raise $5-10 million now"
+    #expect(source(of: "5", in: sentence) == "$5")
+    #expect(source(of: "to", in: sentence) == "-")
+    #expect(source(of: "10", in: sentence) == "10")
+    #expect(source(of: "dollars", in: sentence) == "million")
+}
+
 @Test func offsetsSurviveInvisibleCharacters() {
     #expect(source(of: "garden", in: "the gar\u{AD}den path") == "gar\u{AD}den")
     #expect(source(of: "path", in: "the gar\u{AD}den path") == "path")
@@ -132,7 +159,8 @@ private struct Seeded: RandomNumberGenerator {
 
 @Test func variedTextKeepsItsPlacesInOrder() {
     let pieces = [
-        "$", "£", "1", "5", "21", ".", ",", ":", "-", "‑", " ", " ", " ", "m", "bn", "million", "hundred",
+        "$", "£", "1", "5", "21", ".", ",", ":", "-", "‑", "–", " ", " ", " ", "m", "bn", "million",
+        "hundred",
         "dollars", "st", "%", "&", "[", "]", "(", ")", "pm", "😀", "中", "é", "word", "\u{AD}", "\u{200B}",
     ]
     var random = Seeded(state: 1)

@@ -45,8 +45,8 @@ private let kokoroTensorDigest = "b5600ce01678c9f7df7e59fdad61de06f4b911517b9fc4
 /// Far above the length of the model's own header, which is some 60 kB.
 private let longestHeader = 4 << 20
 
-/// Throws unless the file is a whole safetensors model with the expected names, types
-/// and shapes. The Kokoro package ends the process on most bad models, and speaks noise from one that is cut short.
+/// Throws unless the file is a whole safetensors model with the expected names, types and shapes. The
+/// Kokoro package ends the process on most bad models, and speaks noise from one that is cut short.
 public func checkKokoroModel(at url: URL) throws {
     try checkKokoroModel(at: url, tensorDigest: kokoroTensorDigest)
 }
