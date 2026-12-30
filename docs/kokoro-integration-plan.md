@@ -2,6 +2,8 @@
 
 **Goal:** Add offline, local [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) English neural voices alongside Apple's `AVSpeechSynthesizer` inside Focus Reader's existing voice system. Kokoro voices appear in the **Aa → Voice** picker clearly labeled as `<Name> (Kokoro)` (for example, `Bella (Kokoro)`, `George (Kokoro)`, `Heart (Kokoro)`), with word-by-word highlighting and native listening-speed control.
 
+Since changed: voices are picked from a menu in the top bar, not under **Aa**, they are reread when a book opens or the app comes to the front, and George (Kokoro) is the default where installed, see [the top bar design](superpowers/specs/2026-12-30-top-bar-design.md).
+
 **Architecture:** Keep `ReaderCore` pure Swift with no MLX/Metal dependencies so `make test` stays fast and headless. Add `KokoroSwift` (from `mlalma/kokoro-ios`, backed by MLX-Swift and `MisakiSwift` for pure-Swift English G2P) to the `FocusReader` app target only. Introduce a `KokoroSpeechEngine` and a `HybridSpeechEngine` that implements the existing `SpeechEngine` protocol, routing `kokoro.*` voice IDs to Kokoro and `com.apple.voice.*` IDs to `SystemSpeechEngine`. If Kokoro model files are not installed, Kokoro voices are simply omitted and Apple system voices continue working unchanged.
 
 **Tech Stack:** Swift 6, macOS 26.0 (Apple Silicon / `arm64`), XcodeGen, `KokoroSwift` (`mlalma/kokoro-ios` >= `1.0.8` for token timestamps), `MisakiSwift`, `MLX-Swift`, `AVAudioEngine`.

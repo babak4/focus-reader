@@ -56,6 +56,7 @@ a timer. Stale callbacks must stay harmless, and each layer guards itself: the s
 - The first word is lit on `didStart`, because its own callback is late.
 - Ranges that would move back, or are over 60 units and run past their word, are ignored.
 - Speed maps to utterance rate through a measured, non-linear table (`speechRate`).
+- Kokoro's George is the default voice where installed, else the best Apple one (`defaultVoice`).
 - Of Apple's voices only `com.apple.voice.*` English ones are offered, minus `failedVoiceSuffixes` (Moira
   groups words). Match by identifier suffix: macOS swaps voice versions, so `resolveVoice` falls back to
   another quality.
@@ -85,7 +86,9 @@ dropped after keeping a copy. `Settings` decodes field by field, so a new settin
 `init(from:)` or it is never loaded back, and a numeric one a line in `clamped`.
 
 **Playback and the app.** A window out of sight or sleeping screens pause silent reading only; Mac sleep
-pauses both. A settings change restarts the sentence only if the voice or speed changed while reading aloud.
+pauses both. For reading aloud the settings lead and the session follows: the voice menu changes only the
+settings (`chooseVoice`, nil being None), and `applySettings` sets `session.voiceOn` from `AppModel.isAloud`.
+A settings change restarts the sentence only if the voice or speed changed while reading aloud.
 `ParagraphView` uses AppKit's `NSLayoutManager` for line positions, and lays out again only for a new
 paragraph, style or width.
 
@@ -100,8 +103,8 @@ build/Build/Products/Debug/FocusReader.app/Contents/MacOS/FocusReader \
 
 It prints the state after each action, writes the image and quits. Runs with any of `-sample`, `-recents`,
 `-open`, `-locate`, `-settings`, `-storage`, `-do` or `-snapshot` keep their data apart from the reader's own;
-a plain Debug launch uses the real storage. With `-do` or `-snapshot` the voice reports nothing, so reading
-aloud does not advance.
+a plain Debug launch uses the real storage. Runs start aloud, and with `-do` or `-snapshot` the voice reports
+nothing, so playback does not advance: for silent playback give `-do key:quiet` first.
 
 ## Committing
 

@@ -103,22 +103,36 @@ If you installed with `INSTALL_DIR`, give it again when you update or uninstall.
 ## Use
 
 Open a book with the Open button, by dragging the file onto the window, or from Finder with Open
-With. It reopens at the sentence where you stopped. **Aa** holds the settings, and clicking the
-chapter's name lists the contents.
+With. It reopens at the sentence where you stopped.
+
+The bar at the top has:
+
+- The book's title, and the chapter's name, which lists the contents.
+- The voice menu. **None** turns reading aloud off.
+- A switch for the light or dark theme.
+- The reading options, behind the icon with lines and arrows: lines shown above and below the
+  current one, and whether to wait after each paragraph.
+- **Aa**, for the font and size.
+- **Books**, which goes back to your books.
+
+The bottom row has the buttons to play and move, and the speed slider: words a minute when reading
+silently, a multiple of the voice's pace when reading aloud. The app remembers each. It reads aloud
+from the start; choose **None** in the voice menu to read silently.
 
 | Key | What it does |
 |---|---|
 | Space | Play or pause |
 | ← / → | Sentence back or forward |
 | ↑ / ↓ | Paragraph back or forward |
-| Esc | Close the settings |
+| Esc | Close a panel |
 | ⌘O | Open a book |
 | ⌘W | Close the book, then the window |
 | ⌘Q | Quit |
 
 Back goes to the start of the sentence or paragraph; pressed again, to the one before. While
 playing, the first three words still count as the start.
-After clicking a slider in the settings, the arrow keys move the slider until you press Esc.
+After clicking a slider in a panel, the arrow keys move that slider until the panel is closed.
+The speed slider never takes them.
 
 Settings and places are kept in `~/Library/Application Support/FocusReader`.
 
@@ -129,7 +143,7 @@ The voices that come installed are plain. Apple offers better ones, free:
 1. Open System Settings, then Accessibility, then Read & Speak.
 2. Open the list of voices for **System voice** and download an English voice marked Enhanced or
    Premium.
-3. In Focus Reader, open **Aa** and pick it under Voice.
+3. In Focus Reader, pick it from the voice menu in the top bar.
 
 Which voices highlight word by word has been checked only for the installed ones
 ([docs/voice-check.md](docs/voice-check.md)). If the highlight jumps in groups of words with a new
@@ -153,8 +167,8 @@ If the app says Kokoro's files are missing or damaged, run the script again: it 
 its own files that need it. A damaged voice that you added yourself is not one of them, so download
 that one again.
 
-Then open **Aa** and pick a voice marked (Kokoro), such as Heart (Kokoro), under Voice. There is no
-need to restart the app. Apple's voices stay the default.
+There is no need to restart the app. George (Kokoro) is then the default, unless you have already
+picked a voice. Other voices marked (Kokoro), such as Heart (Kokoro), are in the voice menu.
 
 - While reading aloud with Kokoro the app uses about 1 to 2.5 GB of memory.
 - The first sentence takes a moment to start, and longer the first time after a build.
@@ -176,8 +190,8 @@ To remove the model and the voices the script installed:
 ./scripts/install-kokoro.sh --uninstall
 ```
 
-Voices you added yourself are kept, and named. The app goes back to Apple's voices the next time you
-open **Aa** or the app.
+Voices you added yourself are kept, and named. The app drops the removed voices when you next come
+back to it or open a book.
 
 ## Development
 

@@ -72,6 +72,7 @@ For speech, Ollama was considered and dropped: it is built for text models, and 
 - Progress is measured in words: words before the current one divided by total words in the chapter or book **(call)**.
 - During playback, the controls and the Aa button fade after about 1.5 seconds without mouse movement, and return on mouse movement over the window or on pause. Title and bars stay. Controls do not fade while settings are open **(proposed, accepted)**.
 - Clicking the chapter name opens the table of contents to jump to a chapter **(proposed, accepted; placement is a call)**.
+- Since changed: the header became a bar with the voice, theme and settings, and speed moved to the bottom row, see [the top bar design](2026-12-30-top-bar-design.md).
 
 ## Reading behaviour
 
@@ -105,6 +106,7 @@ For speech, Ollama was considered and dropped: it is built for text models, and 
 - Since changed: Kokoro voices are listed too, see [the integration plan](../../kokoro-integration-plan.md).
 - Changing voice or listening speed while playing restarts the current sentence **(call)**.
 - If speech fails to start, playback pauses and says so rather than running on silently **(call)**.
+- Since changed: a voice menu, whose "None" means silent, replaced the checkbox and picker, and George (Kokoro) is the default where installed, see [the top bar design](2026-12-30-top-bar-design.md).
 
 ## Opening books
 
@@ -129,6 +131,7 @@ One small panel behind the Aa button, applied immediately and shared by all book
 - Fonts: a short list of readable ones that ship with macOS, such as Georgia, New York, San Francisco and Verdana **(call)**.
 - Size: 16 to 34 points, default 23 **(call)**.
 - On first launch the theme matches the system; after that it stays as chosen **(call)**.
+- Since changed: the settings are no longer in one panel, see [the top bar design](2026-12-30-top-bar-design.md).
 
 ## Parts
 
