@@ -42,12 +42,18 @@ public struct Paragraph: Sendable {
     /// UTF-16 ranges in `text`.
     public let emphasis: [(NSRange, Emphasis)]
 
-    /// Words and sentences are worked out from the text. An image note has none.
+    /// Words and sentences are worked out from the text. A heading is one sentence, so that its
+    /// number is not read apart from its name, and an image note has neither.
     public init(kind: Kind = .text, text: String, emphasis: [(NSRange, Emphasis)] = []) {
         self.kind = kind
         self.text = text
         self.emphasis = emphasis
-        (words, sentences) = kind == .imageNote ? ([], []) : splitSentences(text)
+        var (words, sentences) = kind == .imageNote ? ([], []) : splitSentences(text)
+        if kind == .heading, !words.isEmpty {
+            sentences = [words.indices]
+        }
+        self.words = words
+        self.sentences = sentences
     }
 }
 
@@ -84,5 +90,12 @@ public struct Book: Sendable {
         self.title = title
         self.chapters = chapters
         self.toc = toc
+    }
+
+    /// The contents entry being read at `place`: the one furthest on that has been reached, and of
+    /// entries at the same place the last listed, which is the most deeply nested.
+    public func tocIndex(at place: Position) -> Int? {
+        toc.indices.filter { toc[$0].position <= place }
+            .max { (toc[$0].position, $0) < (toc[$1].position, $1) }
     }
 }
