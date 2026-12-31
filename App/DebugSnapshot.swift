@@ -18,8 +18,9 @@
     /// - `-dark` or `-light`, `-size 30`, `-font Verdana`
     /// - `-window 900x560`
     /// - `-do key:space,click:450x500,wait:2`: act in turn; keys are space, left, right, up, down,
-    ///   esc, cmd-w, cmd-q, and aloud and quiet, which turn reading aloud on and off (runs start
-    ///   aloud, so silent playback needs `key:quiet` first); clicks are from
+    ///   esc, return, shift-return, cmd-w, cmd-q, cmd-k, and aloud and quiet, which turn reading
+    ///   aloud on and off (runs start aloud, so silent playback needs `key:quiet` first);
+    ///   `type:some words` presses a key for each character; clicks are from
     ///   the top left, and `popclick` is one in the other window, such as the contents list;
     ///   `drag:700x190x760x190` presses at the first point and lets go at the second;
     ///   `voice:next` picks the next voice and `voice:none` picks None; `panel:type` and
@@ -30,8 +31,8 @@
     ///   has gone out of sight or come back, and `sleep:system` and `sleep:screens` that the Mac or
     ///   its displays are going to sleep, all without anything of the sort happening;
     ///   `url:open` presents the Open URL sheet, and `reload:first` downloads the first web page
-    ///   among the recents again, over the network. Actions are split at `,` and `:`, so none can hold an address
-    ///   `ask:open` asks for the panel for asking, as ⌘K (`key:cmd-k`) does; `ask:agree` agrees to
+    ///   among the recents again, over the network. Actions are split at `,` and `:`, so none can hold
+    ///   an address. `ask:open` asks for the panel for asking, as ⌘K (`key:cmd-k`) does; `ask:agree` agrees to
     ///   what is sent, `ask:stop` stops the answer, `ask:sentence` and `ask:paragraph` choose the
     ///   passage, `ask:fail` has the next question fail as signed out, and any other `ask:Why?` asks
     ///   that
@@ -174,6 +175,10 @@
                 " | size \(s.size) wpm \(s.wpm) speed \(s.listenSpeed) lines \(s.linesAbove)/"
                 + "\(s.linesBelow) wait \(s.waitAfterParagraph) aloud \(model.isAloud) "
                 + "panel \(model.panel.map { "\($0)" } ?? "none")"
+            if let field = model.readerWindow?.firstResponder as? NSTextView, field.isEditable {
+                let typed = field.string.replacingOccurrences(of: "\n", with: "⏎")
+                line += " | typing \"\(typed)\" caret \(field.selectedRange().location)"
+            }
             if let discussion = model.current?.discussion {
                 line += " | asked \(discussion.exchanges.count) answering \(discussion.isAnswering)"
                 if discussion.needsAgreement { line += " agree?" }
@@ -249,18 +254,21 @@
                 other.isReleasedWhenClosed = false
                 other.makeKeyAndOrderFront(nil)
             case ("key", let name):
-                let codes: [String: UInt16] = [
-                    "space": 49, "left": 123, "right": 124, "down": 125, "up": 126, "esc": 53,
-                    "cmd-w": 13, "cmd-q": 12, "cmd-k": 40,
+                // What a text view goes by is the characters, and the reading keys the code.
+                let keys: [String: (code: UInt16, characters: String)] = [
+                    "space": (49, " "), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"),
+                    "down": (125, "\u{F701}"), "up": (126, "\u{F700}"), "esc": (53, "\u{1B}"),
+                    "return": (36, "\r"), "shift-return": (36, "\r"), "cmd-w": (13, "w"),
+                    "cmd-q": (12, "q"), "cmd-k": (40, "k"),
                 ]
-                let isCommand = name.hasPrefix("cmd-")
-                let characters = isCommand ? String(name.suffix(1)) : " "
-                post(
-                    NSEvent.keyEvent(
-                        with: .keyDown, location: .zero, modifierFlags: isCommand ? .command : [],
-                        timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                        characters: characters, charactersIgnoringModifiers: characters,
-                        isARepeat: false, keyCode: codes[name]!))
+                let flags: NSEvent.ModifierFlags =
+                    name.hasPrefix("cmd-") ? .command : name.hasPrefix("shift-") ? .shift : []
+                press(keys[name]!.code, keys[name]!.characters, flags, in: window)
+            case ("type", let words):
+                for character in words {
+                    // Only Space is told from other letters by its code.
+                    press(character == " " ? 49 : 0, String(character), [], in: window)
+                }
             case ("click", let place):
                 click(place, in: window)
             case ("popclick", let place):
@@ -300,6 +308,16 @@
                 try? await Task.sleep(for: .seconds(0.1))
             }
             report(action, model)
+        }
+
+        @MainActor private func press(
+            _ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags, in window: NSWindow
+        ) {
+            post(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, characters: characters,
+                    charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
         }
 
         @MainActor private func click(_ place: String, in window: NSWindow) {

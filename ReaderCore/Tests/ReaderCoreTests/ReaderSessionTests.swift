@@ -393,10 +393,10 @@ private let longBook = Book(
         let rig = Rig()
         rig.play(for: 0.8)
 
-        rig.session.interrupt()
+        rig.session.interrupt(.contents)
         #expect(rig.session.state == .paused)
         #expect(rig.clock.pending.isEmpty)
-        rig.session.endInterruption()
+        rig.session.endInterruption(.contents)
 
         #expect(rig.session.state == .playing)
         #expect(rig.session.position == at(0, 0, 0))
@@ -406,10 +406,10 @@ private let longBook = Book(
         let rig = Rig()
         rig.play(for: 0.8)
 
-        rig.session.interrupt()
+        rig.session.interrupt(.contents)
         rig.session.jump(to: at(1, 0, 0))
         #expect(rig.session.state == .paused)
-        rig.session.endInterruption()
+        rig.session.endInterruption(.contents)
         rig.clock.advance(by: 0.3)
 
         #expect(rig.session.state == .playing)
@@ -418,14 +418,14 @@ private let longBook = Book(
 
     @Test func anInterruptionStartsNothingThatWasNotPlaying() {
         let rig = Rig()
-        rig.session.interrupt()
-        rig.session.endInterruption()
+        rig.session.interrupt(.contents)
+        rig.session.endInterruption(.contents)
         #expect(rig.session.state == .paused)
 
         rig.session.waitAfterParagraph = true
         rig.play(for: 60)
-        rig.session.interrupt()
-        rig.session.endInterruption()
+        rig.session.interrupt(.contents)
+        rig.session.endInterruption(.contents)
 
         #expect(rig.session.state == .waiting)
         #expect(rig.session.position == at(0, 0, 4))
@@ -436,10 +436,10 @@ private let longBook = Book(
         for pause in [ReaderSession.pause, ReaderSession.pauseSilentReading] {
             let rig = Rig()
             rig.play(for: 0.8)
-            rig.session.interrupt()
+            rig.session.interrupt(.contents)
 
             pause(rig.session)()
-            rig.session.endInterruption()
+            rig.session.endInterruption(.contents)
 
             #expect(rig.session.state == .paused)
             #expect(rig.clock.pending.isEmpty)
@@ -450,10 +450,10 @@ private let longBook = Book(
         let rig = Rig()
         rig.session.voiceOn = true
         rig.session.togglePlay()
-        rig.session.interrupt()
+        rig.session.interrupt(.contents)
 
         rig.session.pauseSilentReading()
-        rig.session.endInterruption()
+        rig.session.endInterruption(.contents)
 
         #expect(rig.session.state == .playing)
         #expect(rig.voice.running)
@@ -462,12 +462,40 @@ private let longBook = Book(
     @Test func endingAnInterruptionLeavesPlaybackStartedMeanwhileAlone() {
         let rig = Rig()
         rig.play(for: 0.8)
-        rig.session.interrupt()
+        rig.session.interrupt(.contents)
         rig.session.togglePlay()
 
-        rig.session.endInterruption()
+        rig.session.endInterruption(.contents)
 
         #expect(rig.session.state == .playing)
+    }
+
+    @Test func playingCarriesOnOnlyWhenTheLastInterruptionEnds() {
+        // Whichever of the two is closed last.
+        let causes: [ReaderSession.Interruption] = [.contents, .asking]
+        for order in [causes, causes.reversed()] {
+            let rig = Rig()
+            rig.play(for: 0.8)
+            rig.session.interrupt(.asking)
+            rig.session.interrupt(.contents)
+
+            rig.session.endInterruption(order[0])
+            #expect(rig.session.state == .paused)
+            #expect(rig.clock.pending.isEmpty)
+            rig.session.endInterruption(order[1])
+
+            #expect(rig.session.state == .playing)
+        }
+    }
+
+    @Test func endingAnInterruptionThatNeverBeganCarriesNothingOn() {
+        let rig = Rig()
+        rig.play(for: 0.8)
+        rig.session.interrupt(.asking)
+
+        rig.session.endInterruption(.contents)
+
+        #expect(rig.session.state == .paused)
     }
 
     @Test func theScreenIsKeptOnForSilentReadingAndTheMacAwakeForListening() {

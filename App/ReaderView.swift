@@ -21,6 +21,7 @@ struct ReaderView: View {
     @State private var pointerInside = false
     @State private var fading: Task<Void, Never>?
     @State private var narrow = false
+    @State private var height: CGFloat = 0
     @State private var menuOpen = false
     @State private var holdingSpeed = false
 
@@ -34,11 +35,17 @@ struct ReaderView: View {
                     hidden: controlsHidden, narrow: narrow,
                     contentsOpen: $contentsOpen)
                 CurrentParagraph(session: session, style: style)
+                askPanel
                 footer
             }
         }
         .foregroundStyle(Color(nsColor: palette.text))
         .background(KeyCatcher(panelOpen: model.panel != nil, onKey: press))
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+        } action: {
+            height = $0
+        }
         .onGeometryChange(for: Bool.self) {
             $0.size.width < narrowWidth
         } action: {
@@ -56,7 +63,11 @@ struct ReaderView: View {
                 pointerInside = false
             }
         }
-        .onChange(of: session.state, initial: true) { wake() }
+        .onChange(of: session.state, initial: true) {
+            // Pressing Play is going back to reading.
+            if session.state == .playing, model.panel == .ask { model.closePanel() }
+            wake()
+        }
         .onChange(of: model.panel) { wake() }
         .onChange(of: holdingSpeed) { wake() }
         // The bar stays while one of its menus is open.
@@ -74,10 +85,23 @@ struct ReaderView: View {
         }
         .onChange(of: contentsOpen) {
             // The text must not run on behind the list.
-            if contentsOpen { session.interrupt() } else { session.endInterruption() }
+            if contentsOpen {
+                session.interrupt(.contents)
+            } else {
+                session.endInterruption(.contents)
+            }
             wake()
         }
         .onDisappear { fading?.cancel() }
+    }
+
+    @ViewBuilder private var askPanel: some View {
+        if model.panel == .ask, let discussion = model.current?.discussion {
+            AskPanel(
+                model: model, discussion: discussion, style: style,
+                maxHeight: askPanelMaxHeight(
+                    window: height, lineHeight: (style.size * 1.7).rounded()))
+        }
     }
 
     private var footer: some View {
@@ -193,6 +217,13 @@ private final class KeyCatcherView: NSView {
         guard window != nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === window, let key = ReaderKey(event) else {
+                return event
+            }
+            // While a box is being typed in, every key is its own. Esc closes the panel, but
+            // first is for an input method to drop what it is composing.
+            if panelOpen, let text = window?.firstResponder as? NSTextView, text.isEditable,
+                key != .escape || text.hasMarkedText()
+            {
                 return event
             }
             // While a panel is open, a control there that has the keyboard keeps its

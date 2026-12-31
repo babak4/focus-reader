@@ -53,9 +53,9 @@ enum Panel {
             guard (panel == .ask) != (oldValue == .ask) else { return }
             // The text must not run on while it is being asked about.
             if panel == .ask {
-                current?.session.interrupt()
+                current?.session.interrupt(.asking)
             } else {
-                current?.session.endInterruption()
+                current?.session.endInterruption(.asking)
             }
         }
     }
@@ -314,7 +314,8 @@ enum Panel {
 
     /// Whether `toggleAsk` would do anything.
     var canToggleAsk: Bool {
-        guard let current, canAsk else { return false }
+        // Nor behind the sheet that asks for an address.
+        guard let current, canAsk, !showOpenURL else { return false }
         // Nothing to open it for on an image note.
         return panel == .ask || current.discussion.hasText
     }

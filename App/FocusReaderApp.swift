@@ -74,6 +74,8 @@ private struct FileCommands: Commands {
         release: { $0.dropPrefetched() })
 }
 
+/// Not redundant: this has SwiftUI's own menu delegate bring the items up to date now, which it
+/// otherwise does only as a menu is opened.
 @MainActor private func updateMenus() {
     for menu in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] {
         menu.delegate?.menuNeedsUpdate?(menu)

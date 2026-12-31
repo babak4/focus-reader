@@ -40,6 +40,11 @@ private let startingWords = 3
         }
     }
 
+    /// What can be looked at while playback waits: the contents list, and the panel for asking.
+    public enum Interruption {
+        case contents, asking
+    }
+
     /// Called with the place to reopen the book at.
     public var onPlaceShouldSave: ((Position) -> Void)?
     /// Called when what is to be kept awake may have changed; nil is nothing.
@@ -57,8 +62,10 @@ private let startingWords = 3
     /// Cancels the pause between paragraphs or the time on a note.
     private var cancelDelay: (() -> Void)?
     private var cancelSave: (() -> Void)?
-    /// Whether `endInterruption` is to carry on playing.
-    private var interrupted = false
+    /// The interruptions that have not ended.
+    private var interruptions: Set<Interruption> = []
+    /// Whether ending the last of them is to carry on playing.
+    private var carriesOn = false
 
     public init(book: Book, start: Position, silent: Pacer, speech: Pacer, scheduler: Scheduler) {
         let navigator = Navigator(book: book)
@@ -99,7 +106,7 @@ private let startingWords = 3
 
     /// Also calls off carrying on after an interruption.
     public func pause() {
-        interrupted = false
+        carriesOn = false
         guard state == .playing else { return }
         rest(.paused)
     }
@@ -110,16 +117,20 @@ private let startingWords = 3
     }
 
     /// Pauses while something else is looked at, until `endInterruption`.
-    public func interrupt() {
+    public func interrupt(_ interruption: Interruption) {
+        interruptions.insert(interruption)
         guard state == .playing else { return }
         rest(.paused)
-        interrupted = true
+        carriesOn = true
     }
 
-    /// Carries on if `interrupt` stopped playback and nothing has paused it since.
-    public func endInterruption() {
-        guard interrupted else { return }
-        interrupted = false
+    /// Carries on once nothing interrupts, if an interruption stopped playback and nothing has
+    /// paused it since.
+    public func endInterruption(_ interruption: Interruption) {
+        guard interruptions.remove(interruption) != nil, interruptions.isEmpty, carriesOn else {
+            return
+        }
+        carriesOn = false
         if state == .paused { togglePlay() }
     }
 
