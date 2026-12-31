@@ -11,6 +11,21 @@ struct OpenBook: Identifiable {
     let silent: TimerPacer
 }
 
+/// Reads a book off the main actor. Cancelling the caller's task stops a download.
+/// `downloaded` is what a web page gave, to be kept.
+@concurrent private func load(
+    _ url: URL, useKept: Bool, storage: Storage
+) async throws -> (book: Book, downloaded: FetchedResource?) {
+    if url.isFileURL { return (try importDocument(at: url), nil) }
+    let kept = useKept ? storage.cachedResource(for: webBookID(for: url)) : nil
+    return try await importPage(url, kept: kept)
+}
+
+/// Writes the copy of a web page off the main actor.
+@concurrent private func keep(_ resource: FetchedResource, for bookID: String, in storage: Storage) async {
+    storage.cacheResource(resource, for: bookID)
+}
+
 /// Something to tell the reader, over whichever screen is showing.
 struct Notice {
     let message: String
@@ -29,6 +44,8 @@ enum Panel {
     private(set) var current: OpenBook?
     private(set) var isOpening = false
     var notice: Notice?
+    /// The sheet that asks for a web address is up.
+    var showOpenURL = false
     /// The panel that is open; never more than one.
     private(set) var panel: Panel?
     /// The recent books whose files cannot be found.
@@ -51,6 +68,8 @@ enum Panel {
     let speech: SpeechPacer
     /// Counts requests to open, so that only the latest is carried out.
     private var request = 0
+    /// The latest of those, cancelled when another comes so that its download stops.
+    @ObservationIgnored private var opening: Task<Void, Never>?
     private var shown = 0
 
     init(directory: URL, engine: SpeechEngine) {
@@ -69,28 +88,68 @@ enum Panel {
     /// Whether the text is to be read aloud: audio is on, and there is a voice to do it.
     var isAloud: Bool { storage.settings.voiceOn && !voiceID.isEmpty }
 
-    func open(_ url: URL, expecting id: String? = nil) {
+    /// Opens a file or a web page. `id` is that of the book expected there, from the recent ones,
+    /// whose copy of a web page will do unless `forceReload` is set.
+    func open(_ url: URL, expecting id: String? = nil, forceReload: Bool = false) {
+        var address = url
+        if !url.isFileURL {
+            // Dropped and passed-in addresses are as written, and the book's id, its entry and
+            // its copy must agree.
+            guard let web = normalizeWebURL(url.absoluteString) else {
+                notice = Notice(message: message(for: ImportError.invalidURL))
+                return
+            }
+            address = web
+        }
+        opening?.cancel()
         request += 1
         let mine = request
         isOpening = true
         notice = nil
-        Task {
-            let result = await Task.detached(priority: .userInitiated) {
-                Result { try importEPUB(at: url) }
-            }.value
-            guard mine == request else { return }
-            isOpening = false
-            switch result {
-            case .success(let book):
-                if let id, book.id != id {
-                    notice = Notice(message: "That file is a different book.", other: (book, url))
-                } else {
-                    show(book, from: url)
+        showOpenURL = false
+        let useKept = id != nil && !forceReload
+        opening = Task {
+            do {
+                let (book, downloaded) = try await load(address, useKept: useKept, storage: storage)
+                // Only a page that reads, and is still wanted, takes the place of the copy.
+                guard mine == request else { return }
+                if let downloaded {
+                    // Done before the book is listed, so that removing it cannot cross the write.
+                    await keep(downloaded, for: book.id, in: storage)
+                    guard mine == request else { return }
                 }
-            case .failure(let error):
-                notice = Notice(message: message(for: error))
+                isOpening = false
+                // A web page's id comes from its address, so only a file can hold another book.
+                if let id, book.id != id, address.isFileURL {
+                    notice = Notice(message: "That file is a different book.", other: (book, address))
+                } else {
+                    show(book, from: address)
+                }
+            } catch {
+                guard mine == request else { return }
+                isOpening = false
+                if !(error is CancellationError) {
+                    notice = Notice(message: message(for: error))
+                }
             }
         }
+    }
+
+    /// Asks for a web address to open.
+    func presentOpenURL() {
+        guard !showOpenURL else { return }
+        // The text must not run on behind the sheet.
+        current?.session.pause()
+        showOpenURL = true
+    }
+
+    /// Opens what the reader typed, afresh.
+    func openURLString(_ raw: String) {
+        guard let url = normalizeWebURL(raw) else {
+            notice = Notice(message: "Enter a valid web address (http or https).")
+            return
+        }
+        open(url, forceReload: true)
     }
 
     func show(_ book: Book, from url: URL) {
@@ -142,6 +201,11 @@ enum Panel {
 
     /// Closes the window in front, or if that is the reading window with a book on it, the book.
     func closeBookOrWindow() {
+        // The sheet goes first, not the book under it.
+        if showOpenURL {
+            showOpenURL = false
+            return
+        }
         // No window is the key one while another app is in front. (orderedWindows leaves out
         // panels, such as About.)
         let front =
@@ -162,7 +226,7 @@ enum Panel {
         // The text must not run on behind the panel.
         current?.session.pause()
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.epub]
+        panel.allowedContentTypes = [.epub, .pdf]
         if let recent { panel.message = "Find “\(recent.title)”" }
         if panel.runModal() == .OK, let url = panel.url {
             open(url, expecting: recent?.id)
@@ -170,10 +234,17 @@ enum Panel {
     }
 
     func open(_ recent: RecentBook) {
-        if let url = recent.fileURL {
+        if let url = recent.webURL ?? recent.fileURL {
             open(url, expecting: recent.id)
         } else {
             missing.insert(recent.id)
+        }
+    }
+
+    /// Downloads a web page again.
+    func reload(_ recent: RecentBook) {
+        if let url = recent.webURL {
+            open(url, expecting: recent.id, forceReload: true)
         }
     }
 
@@ -183,7 +254,7 @@ enum Panel {
     }
 
     func findMissing() {
-        missing = Set(storage.recents.filter { $0.fileURL == nil }.map(\.id))
+        missing = Set(storage.recents.filter { !$0.isWeb && $0.fileURL == nil }.map(\.id))
     }
 
     /// Opens a panel in place of any other, or closes it if it is the one open.

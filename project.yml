@@ -37,12 +37,19 @@ targets:
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The reader may give an http address, which macOS otherwise refuses to load.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
         CFBundleDocumentTypes:
           - CFBundleTypeName: EPUB book
             CFBundleTypeRole: Viewer
             # Offered in Finder, without taking over from the reader's usual app.
             LSHandlerRank: Alternate
             LSItemContentTypes: [org.idpf.epub-container]
+          - CFBundleTypeName: PDF document
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.adobe.pdf]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.focusreader.app

@@ -11,9 +11,13 @@ struct LibraryView: View {
             Color(nsColor: palette.background).ignoresSafeArea()
             VStack(spacing: 10) {
                 Text("Focus Reader").font(.system(size: 22, weight: .semibold))
-                Button("Open…") { model.chooseFile() }
-                    .buttonStyle(ReaderButtonStyle(palette: palette, isMain: true))
-                Text("or drag an EPUB book here")
+                HStack(spacing: 8) {
+                    Button("Open…") { model.chooseFile() }
+                        .buttonStyle(ReaderButtonStyle(palette: palette, isMain: true))
+                    Button("Open URL…") { model.presentOpenURL() }
+                        .buttonStyle(ReaderButtonStyle(palette: palette))
+                }
+                Text("or drag an EPUB, PDF, or link here")
                     .font(.system(size: 12))
                     .foregroundStyle(Color(nsColor: palette.soft))
                 recents
@@ -49,10 +53,11 @@ struct LibraryView: View {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(recent.title).lineLimit(1)
-                        if isMissing {
-                            Text("File not found")
+                        if let note = isMissing ? "File not found" : recent.webURL?.host() {
+                            Text(note)
                                 .font(.system(size: 11))
                                 .foregroundStyle(Color(nsColor: palette.soft))
+                                .lineLimit(1)
                         }
                     }
                     Spacer(minLength: 12)
@@ -87,6 +92,10 @@ struct LibraryView: View {
         .font(.system(size: 13))
         .frame(minHeight: 44)
         .contextMenu {
+            if let url = recent.webURL {
+                Button("Reload") { model.reload(recent) }
+                Button("Open in Browser") { NSWorkspace.shared.open(url) }
+            }
             if isMissing {
                 Button("Locate…") { model.chooseFile(for: recent) }
             }

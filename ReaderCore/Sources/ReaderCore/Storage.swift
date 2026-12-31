@@ -7,7 +7,8 @@ private let recentsFile = "recents.json"
 private let cacheFolder = "cache"
 private let bookStart = Position(chapter: 0, paragraph: 0, word: 0)
 
-private func isWebAddress(_ url: URL) -> Bool {
+/// Whether an address is one that is downloaded from.
+public func isWebAddress(_ url: URL) -> Bool {
     ["http", "https"].contains(url.scheme?.lowercased())
 }
 

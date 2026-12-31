@@ -36,6 +36,16 @@ private func isDomain(_ authority: Substring) -> Bool {
     return last.contains(where: \.isLetter) || labels.count == 4 && labels.allSatisfy { Int($0) != nil }
 }
 
+/// What a reader copied, if it is plainly a web address, so that it can be offered to them. Stricter
+/// than what they may type: it must give its scheme, and be nothing but the address.
+public func copiedWebAddress(_ text: String) -> String? {
+    let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard text.prefixMatch(of: /(?i)https?:\/\//) != nil, !text.contains(where: \.isWhitespace),
+        normalizeWebURL(text) != nil
+    else { return nil }
+    return text
+}
+
 /// One spelling for the ways of writing an address: no fragment, default port or tracking items,
 /// and the scheme and host in lower case. Nil unless it is http or https with a host.
 private func canonicalURL(_ text: String) -> URL? {
@@ -207,6 +217,16 @@ public func importURL(_ url: URL, fetcher: any URLFetcher = SessionURLFetcher())
     let resource = try await fetcher.fetch(url, maxBytes: maxDownloadSize)
     try Task.checkCancellation()
     return (try importFetchedResource(resource, sourceURL: url), resource)
+}
+
+/// Reads the page at an address from the copy `kept` of it, or downloads it if there is none that
+/// can be read. `downloaded` is what is then to be kept in its place.
+public func importPage(
+    _ url: URL, kept: FetchedResource?, fetcher: any URLFetcher = SessionURLFetcher()
+) async throws -> (book: Book, downloaded: FetchedResource?) {
+    if let kept, let book = try? importFetchedResource(kept, sourceURL: url) { return (book, nil) }
+    let (book, resource) = try await importURL(url, fetcher: fetcher)
+    return (book, resource)
 }
 
 /// Reads what was downloaded from `sourceURL`, whatever its format.

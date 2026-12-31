@@ -73,8 +73,24 @@ struct WebAddressTests {
     }
 }
 
+struct CopiedAddressTests {
+    @Test(arguments: ["https://example.com/post", " HTTP://example.com \n"])
+    func aCopiedWebAddressIsOffered(copied: String) {
+        #expect(copiedWebAddress(copied) == copied.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    @Test(arguments: [
+        "", "example.com/post", "ftp://example.com", "https://", "https://a.com and more",
+        "https://a.com/one\nhttps://a.com/two", "see https://a.com",
+    ])
+    func otherCopiedTextIsNot(copied: String) {
+        #expect(copiedWebAddress(copied) == nil)
+    }
+}
+
 struct WebImporterTests {
     private let source = url("https://example.com/asked")
+    private let offline = MockURLFetcher(result: .failure(.fetchFailed))
 
     private func imported(_ resource: FetchedResource) throws -> Book {
         try importFetchedResource(resource, sourceURL: source)
@@ -167,6 +183,28 @@ struct WebImporterTests {
         #expect(book.id == webBookID(for: source))
         #expect(book.title == "Page")
         #expect(returned.finalURL == fetched.finalURL)
+    }
+
+    @Test func aKeptCopyIsReadWithoutDownloading() async throws {
+        let page = try await importPage(source, kept: resource(html, "text/html"), fetcher: offline)
+        #expect(text(page.book) == ["Words on a page."])
+        #expect(page.book.id == webBookID(for: source))
+        #expect(page.downloaded == nil)
+    }
+
+    @Test(arguments: [nil, resource(Data([1, 2, 3]), "image/png")])
+    func withoutACopyThatCanBeReadThePageIsDownloaded(kept: FetchedResource?) async throws {
+        let fetcher = MockURLFetcher(result: .success(resource(html, "text/html")))
+        let page = try await importPage(source, kept: kept, fetcher: fetcher)
+        #expect(text(page.book) == ["Words on a page."])
+        #expect(page.downloaded?.data == html)
+    }
+
+    @Test func aDownloadThatCannotBeReadIsNotGivenToBeKept() async {
+        let fetcher = MockURLFetcher(result: .success(resource(Data([1, 2, 3]), "image/png")))
+        await #expect(throws: ImportError.unsupportedFormat) {
+            try await importPage(source, kept: nil, fetcher: fetcher)
+        }
     }
 
     @Test(arguments: [ImportError.httpError(404), .httpError(500), .tooLarge, .fetchFailed])

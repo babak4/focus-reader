@@ -33,6 +33,8 @@ private struct FileCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Open…") { model.chooseFile() }
                 .keyboardShortcut("o")
+            Button("Open URL…") { model.presentOpenURL() }
+                .keyboardShortcut("l")
         }
         CommandGroup(replacing: .saveItem) {
             Button(model.current == nil ? "Close" : "Close Book") { model.closeBookOrWindow() }
@@ -64,10 +66,15 @@ private struct FileCommands: Commands {
         release: { $0.dropPrefetched() })
 }
 
+/// A file, or a web page.
+private func canOpen(_ url: URL) -> Bool {
+    url.isFileURL || isWebAddress(url)
+}
+
 private final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// Files opened from Finder or dropped on the Dock icon.
+    /// Files opened from Finder or dropped on the Dock icon, and links other apps hand over.
     func application(_ application: NSApplication, open urls: [URL]) {
-        if let url = urls.first(where: \.isFileURL) { model.open(url) }
+        if let url = urls.first(where: canOpen) { model.open(url) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -90,7 +97,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 private struct RootView: View {
-    let model: AppModel
+    @Bindable var model: AppModel
 
     @Environment(\.colorScheme) private var systemScheme
     @State private var started = false
@@ -105,9 +112,12 @@ private struct RootView: View {
                     .padding(.vertical, 44)
             }
             .dropDestination(for: URL.self) { urls, _ in
-                guard let url = urls.first(where: \.isFileURL) else { return false }
+                guard let url = urls.first(where: canOpen) else { return false }
                 model.open(url)
                 return true
+            }
+            .sheet(isPresented: $model.showOpenURL) {
+                OpenURLSheet(model: model, palette: style.palette)
             }
             // Nil, until a theme is chosen, leaves it to the system.
             .preferredColorScheme(settings.dark.map { $0 ? .dark : .light })
