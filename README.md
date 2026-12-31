@@ -2,8 +2,9 @@
 
 A Mac app for reading EPUB books, PDFs and web pages a little at a time. It shows one paragraph,
 and of that only a few lines, and moves a highlight through it word by word. It can also read
-aloud, with the highlight following the voice. Apart from downloading web pages it works offline,
-with the voices that come with macOS, or with the Kokoro neural voices if you install them.
+aloud, with the highlight following the voice, using the voices that come with macOS or, if you
+install them, the Kokoro neural voices. Apart from downloading web pages, and questions you choose
+to [ask Claude](#ask-about-the-text), it works offline.
 
 It opens:
 
@@ -30,7 +31,7 @@ Focus Reader is for people who lose focus and drift when reading long pages. It 
 text at a time and moves a highlight through it, so there is always one obvious place to look.
 
 If you do drift, it should be easy to find your place again, so the window stays quiet, with no
-moving counters. There is no account and no telemetry. It is deliberately not a library manager or
+moving counters. The app has no account of its own and no telemetry. It is deliberately not a library manager or
 a note-taking tool, it does not open DRM-protected or password-protected files, and it is only for
 the Mac.
 
@@ -127,12 +128,14 @@ The bar at the top has:
 - The voice menu. **None** turns reading aloud off.
 - A switch for the light or dark theme.
 - The reading options, behind the icon with lines and arrows: lines shown above and below the
-  current one, and whether to wait after each paragraph.
+  current one, whether to wait after each paragraph, and, where you can
+  [ask about the text](#ask-about-the-text), what a question is about.
 - **Aa**, for the font and size.
 - **Books**, which goes back to your books.
 
 The bottom row has the buttons to play and move, and the speed slider: words a minute when reading
-silently, a multiple of the voice's pace when reading aloud. The app remembers each.
+silently, a multiple of the voice's pace when reading aloud. The app remembers each. With Claude
+Code installed, it also has the **Ask** button.
 
 Reading aloud is on at first, with George once Kokoro is installed. If reading aloud was off before,
 it stays off (the voice menu says **None**) until you pick a voice.
@@ -143,6 +146,7 @@ it stays off (the voice menu says **None**) until you pick a voice.
 | ← / → | Sentence back or forward |
 | ↑ / ↓ | Paragraph back or forward |
 | Esc | Close a panel |
+| ⌘K | Ask about the text, or close that panel (needs Claude Code) |
 | ⌘O | Open a file |
 | ⌘L | Open a web address (Open URL…) |
 | ⌘W | Close the book, then the window |
@@ -156,6 +160,36 @@ The speed slider never takes them.
 Settings and places are kept in `~/Library/Application Support/FocusReader`, and the copies of web
 pages in its `cache` folder. Removing a page from the list deletes its copy. Your own files are
 never deleted.
+
+## Ask about the text
+
+This is optional, for people who use their own Claude Code. It is not made or endorsed by Anthropic.
+
+Press **Ask** (⌘K) and type a question about what you are reading, such as "What does this mean?".
+Claude answers in plain English under the text, and you can ask follow-ups. Reading pauses while the
+panel is open, and carries on when you close it if it was playing.
+
+It needs [Claude Code](https://claude.com/claude-code), installed and signed in with your Claude
+plan:
+
+```sh
+claude auth login
+```
+
+The app looks for the command at `~/.local/bin/claude`, `/opt/homebrew/bin/claude` and
+`/usr/local/bin/claude`. If it is in none of these, there is no **Ask** button. After installing it,
+switch to another app and back.
+
+- Nothing is sent until you ask. The first time, the app says what is sent and waits for you to
+  continue: your question and the passage go to Anthropic through Claude Code, with your account's
+  email and basic details of this Mac.
+- The passage is the paragraph you are reading, or only the sentence. Choose in the panel, and set
+  the default under **Ask about** in the reading options.
+- Questions count towards your Claude plan's limits.
+- In the question box, Return asks, Shift-Return starts a new line, and Space and the arrows type as
+  usual. Esc closes the panel. **Stop** ends an answer part way.
+- A discussion lasts while you stay in the paragraph. Closing the panel keeps it, and moving to
+  another paragraph, leaving the book or quitting ends it. It is never saved.
 
 ## Better voices
 

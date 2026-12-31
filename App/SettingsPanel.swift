@@ -50,6 +50,15 @@ struct SettingsPanel: View {
                 row("Wait after each paragraph") {
                     checkbox("Wait after each paragraph", $storage.settings.waitAfterParagraph)
                 }
+                if model.canAsk {
+                    row("Ask about") {
+                        Picker("Ask about", selection: $storage.settings.askScope) {
+                            Text("Paragraph").tag(AskScope.paragraph)
+                            Text("Sentence").tag(AskScope.sentence)
+                        }
+                        .labelsHidden()
+                    }
+                }
             case .ask:
                 // This panel is never shown for it.
                 EmptyView()

@@ -38,6 +38,7 @@ The app has failed, even if every feature works, if:
 
 - Developed on an Apple M3 with 16 GB memory, macOS 26, Xcode installed.
 - Works fully offline. No account, telemetry or network use.
+- Since changed: web pages are downloaded, and the reader may ask Claude about the text, which sends the question and passage to Anthropic, see [the ask design](2026-12-31-ask-claude-design.md).
 - Speech uses voices supplied by macOS. No Ollama and no bundled speech model.
 - Since changed: optional Kokoro voices were added, see [the integration plan](../../kokoro-integration-plan.md).
 
@@ -132,6 +133,7 @@ One small panel behind the Aa button, applied immediately and shared by all book
 - Size: 16 to 34 points, default 23 **(call)**.
 - On first launch the theme matches the system; after that it stays as chosen **(call)**.
 - Since changed: the settings are no longer in one panel, see [the top bar design](2026-12-30-top-bar-design.md).
+- Since changed: there is also a default for what a question is about, see [the ask design](2026-12-31-ask-claude-design.md).
 
 ## Parts
 

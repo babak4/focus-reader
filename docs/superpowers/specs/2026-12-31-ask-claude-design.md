@@ -79,6 +79,7 @@ The connection sits behind a protocol, as speech does, so that 3 can replace 1.
 - Opening puts the cursor in the question box. Return asks, Shift-Return starts a new line, and an empty question cannot be asked **(call)**.
 - While the box has the keyboard, Space and the arrows belong to it. Otherwise they control reading as usual. `KeyCatcher` today takes them ahead of everything in the window. Esc closes the panel from either **(call)**.
 - Only one of this panel and the settings panels is open at a time **(call)**.
+- Since changed: in a narrow window the button is only its icon; on an image note it stays enabled while the panel is open, to close it; and the panel follows the end of the discussion only for a reader who is there or has just asked.
 - The answer appears as it arrives. While it does, Ask becomes Stop. After Stop, what has arrived stays and the next question can be asked **(call)**.
 - Answers can be selected and copied. Bold and italic are shown as such; anything else is plain text **(call)**.
 
@@ -127,11 +128,14 @@ A short line in the panel, with the question kept so it can be asked again **(ca
 
 Reading is never affected.
 
+Since changed: the 60 seconds count from the question or the latest piece of the answer, not only from asking.
+
 ## Parts and tests
 
 - ReaderCore: the choice of passage, building the messages, reading the output events, and the discussion's state, over a protocol for the connection. Tested with a fake connection, including broken lines, errors, Stop, a changed passage and late events from an ended discussion, which must be harmless.
 - ReaderCore `Settings`: the default passage and the first-use agreement, each with its line in `init(from:)`.
 - App: the process and the panel. Debug runs that act or take snapshots use a connection with canned answers, and gain actions to open the panel and ask, so that the look can be checked without using the plan.
+- Since changed: the process code is in ReaderCore, not App, so that it can be tested against a stand-in shell script.
 - README, CLAUDE.md and the original design's "fully offline" lines are brought up to date.
 
 ## Left to the builder

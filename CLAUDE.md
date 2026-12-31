@@ -13,7 +13,7 @@ make            # lists the targets
 make project    # writes FocusReader.xcodeproj and App/Info.plist from project.yml
 make debug      # project, then the Debug build; `make build` is the Release build
 make test
-make test FILTER=ReaderSessionTests   # one suite (45 tests)
+make test FILTER=ReaderSessionTests   # one suite (49 tests)
 make test FILTER=ReaderSessionTests/itOpensPausedAtTheStartOfTheSavedSentence
 make lint
 make format     # rewrites the Swift files in place
@@ -115,6 +115,23 @@ Application Support. Not to be simplified away:
   paragraph's end.
 - `KokoroText` rewrites what Kokoro drops or misreads (decimals, `%`, `&`, "21st") and maps it back.
 
+**Asking Claude.** A `Discussion` is what was asked about one paragraph, over the `AskEngine` protocol.
+`ClaudeEngine` (in ReaderCore, so that it is tested, against a stand-in shell script) runs one `claude -p`
+for each conversation. Nothing is sent, and no process started, until the reader has asked and agreed, and
+discussions are never written to disk. Not to be simplified away:
+- `claudeArguments`: no tools, MCP servers, settings or saved sessions, so that text in a book can only ever
+  produce words. Never `--bare`: it ignores the subscription.
+- The environment is only `HOME`, `USER` and `PATH` (`claude`'s folder first, for npm's `node`), never the
+  app's own, so that no `ANTHROPIC_API_KEY` bills a question.
+- The process works in a new empty folder, as its path is sent.
+- `F_SETNOSIGPIPE`: a write after the process has gone is to fail, not end the app.
+- Each process has a run number and each question an id, so that what arrives late is ignored.
+- Stop, a failure or a lost process leaves `hasConversation` false, which is what has the next process
+  told the discussion so far.
+- Closing the contents list or the ask panel carries on only when neither is open (`ReaderSession`'s set of
+  interruptions).
+- `updateMenus` on `canToggleAsk`: without it ⌘K stays disabled after a book opens.
+
 **Storage.** The session reports the place on a jump, on stopping and every 5 s while playing; `AppModel` also
 saves on leaving a book or quitting. `Storage` writes each change at once. A web page's entry has a `webURL`
 and no bookmark, and what was downloaded is kept in `cache/`, which removing the entry deletes. Only `url-`
@@ -142,7 +159,8 @@ build/Build/Products/Debug/FocusReader.app/Contents/MacOS/FocusReader \
 It prints the state after each action, writes the image and quits. Runs with any of `-sample`, `-recents`,
 `-open`, `-locate`, `-settings`, `-storage`, `-do` or `-snapshot` keep their data apart from the reader's own;
 a plain Debug launch uses the real storage. Runs start aloud, and with `-do` or `-snapshot` the voice reports
-nothing, so playback does not advance: for silent playback give `-do key:quiet` first.
+nothing, so playback does not advance: for silent playback give `-do key:quiet` first. In those runs Claude
+is canned too (the `ask:` actions), and the real `claude` is never started.
 
 ## Committing
 
