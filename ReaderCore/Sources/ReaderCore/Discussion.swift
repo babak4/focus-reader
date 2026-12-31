@@ -20,7 +20,8 @@ private let answerTime: TimeInterval = 60
 @MainActor @Observable public final class Discussion {
     public struct Exchange: Identifiable, Equatable {
         public enum State {
-            case answering, answered, stopped
+            /// Failed: it did not finish, and can be asked again.
+            case answering, answered, stopped, failed
         }
 
         public let id: Int
@@ -75,19 +76,42 @@ private let answerTime: TimeInterval = 60
     private var question: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     public func ask() {
-        guard canAsk, let passage = paragraph.passage(scope, at: place.word) else { return }
+        guard canAsk else { return }
+        send(question)
+    }
+
+    /// Asks a failed exchange's question again, about the current passage and in its place at the
+    /// end. The draft stays. Does nothing while a question is being answered.
+    public func askAgain(_ id: Int) {
+        guard !isAnswering, let failed = exchanges.first(where: { $0.id == id && $0.state == .failed })
+        else { return }
+        send(failed.question, replacing: id)
+    }
+
+    /// Asks `question`: the draft, or else that of the exchange it replaces.
+    private func send(_ question: String, replacing replaced: Int? = nil) {
+        guard let passage = paragraph.passage(scope, at: place.word) else { return }
         guard agreed else {
             needsAgreement = true
             return
         }
+        if let replaced {
+            exchanges.removeAll { $0.id == replaced }
+        } else {
+            draft = ""
+        }
+        // A conversation under way knows the last passage. A new one is told only what did not fail.
+        let known = engine.hasConversation
         let earlier =
-            engine.hasConversation
-            ? [] : exchanges.map { AskTurn(passage: $0.passage, question: $0.question, answer: $0.answer) }
-        let message = askMessage(question, passage: passage, after: exchanges.last?.passage, earlier: earlier)
+            known
+            ? []
+            : exchanges.filter { $0.state != .failed }
+                .map { AskTurn(passage: $0.passage, question: $0.question, answer: $0.answer) }
+        let message = askMessage(
+            question, passage: passage, after: known ? exchanges.last?.passage : nil, earlier: earlier)
         lastID += 1
         exchanges.append(
             Exchange(id: lastID, question: question, passage: passage, answer: "", state: .answering))
-        draft = ""
         failure = nil
         // All is set before asking, as the engine may report a failure at once.
         awaitAnswer()
@@ -152,10 +176,15 @@ private let answerTime: TimeInterval = 60
         cancelTimeout = scheduler.after(answerTime) { [weak self] in self?.fail(.noAnswer) }
     }
 
-    /// Drops the question being answered, and gives it back to be asked again.
+    /// Gives the question back to the box if that is empty and nothing of the answer came.
+    /// Otherwise the exchange stays, marked as failed.
     private func fail(_ failure: AskFailure) {
-        let dropped = exchanges.removeLast()
-        if question.isEmpty { draft = dropped.question }
+        let last = exchanges.count - 1
+        if question.isEmpty, exchanges[last].answer.isEmpty {
+            draft = exchanges.removeLast().question
+        } else {
+            exchanges[last].state = .failed
+        }
         self.failure = failure
         endConversation()
     }

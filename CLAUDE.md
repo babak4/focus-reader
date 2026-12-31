@@ -83,7 +83,8 @@ Not to be simplified away:
 
 **Session and pacers.** `ReaderSession` owns position and state; a `Pacer` walks one paragraph
 (`TimerPacer` silently, `SpeechPacer` aloud). A paragraph without words (an image note) gets no pacer, only
-a timer. Stale callbacks must stay harmless, and each layer guards itself: the session listens only to the
+a timer. A jump from the wait after a paragraph plays on,
+but with the contents list or ask panel open only once that closes. Stale callbacks must stay harmless, and each layer guards itself: the session listens only to the
 `active` pacer, `TimerPacer` counts runs, `SpeechPacer` matches utterance ids and the engine its
 `currentID`. Resuming, jumping and turning the voice on go to the start of a sentence.
 
@@ -128,6 +129,10 @@ discussions are never written to disk. Not to be simplified away:
 - Each process has a run number and each question an id, so that what arrives late is ignored.
 - Stop, a failure or a lost process leaves `hasConversation` false, which is what has the next process
   told the discussion so far.
+- A failed exchange with part of an answer (or with something new typed) stays, to be asked again. Failed
+  ones are not retold, so the passage must go with the next question if nothing else was told.
+- While the agreement shows, `KeyCatcher` lets Space through: it must not start reading. Continue is not the
+  default button, so that a held Return cannot agree unseen.
 - Closing the contents list or the ask panel carries on only when neither is open (`ReaderSession`'s set of
   interruptions).
 - `updateMenus` on `canToggleAsk`: without it ⌘K stays disabled after a book opens.

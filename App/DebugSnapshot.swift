@@ -35,7 +35,8 @@
     ///   an address. `ask:open` asks for the panel for asking, as ⌘K (`key:cmd-k`) does;
     ///   `ask:agree` agrees to what is sent, `ask:stop` stops the answer, `ask:sentence` and
     ///   `ask:paragraph` choose the passage, `ask:fail` has the next question fail as signed out,
-    ///   and any other `ask:Why?` asks that
+    ///   `ask:break` has it fail that way after part of the answer, `ask:again` asks the last failed
+    ///   question again, and any other `ask:Why?` asks that
     /// - `-snapshot /path/out.png`: draw the window into this file and quit
     ///
     /// A run that acts or takes a snapshot has a voice that says nothing, a stand-in for Claude
@@ -217,7 +218,12 @@
                 case "stop": discussion?.stop()
                 case "sentence": discussion?.scope = .sentence
                 case "paragraph": discussion?.scope = .paragraph
-                case "fail": (model.asker as? CannedAskEngine)?.failsNext = true
+                case "fail": (model.asker as? CannedAskEngine)?.failsAfter = 0
+                case "break": (model.asker as? CannedAskEngine)?.failsAfter = 1
+                case "again":
+                    if let failed = discussion?.exchanges.last(where: { $0.state == .failed }) {
+                        discussion?.askAgain(failed.id)
+                    }
                 default:
                     discussion?.draft = what
                     discussion?.ask()
@@ -373,26 +379,26 @@
         var onEvent: ((Int, AskEvent) -> Void)?
         let isAvailable = true
         private(set) var hasConversation = false
-        /// The next question is to fail, as when signed out.
-        var failsNext = false
+        /// The next question is to fail, as when signed out, after this many pieces.
+        var failsAfter: Int?
         private var answering: Task<Void, Never>?
 
         func ask(_ message: String, id: Int) {
             print("ask \(id): \(message.replacingOccurrences(of: "\n", with: "⏎"))")
             fflush(stdout)
             hasConversation = true
-            let fails = failsNext
-            failsNext = false
+            let failsAt = failsAfter
+            failsAfter = nil
             let pieces = [
                 "It means **he had little patience** ", "with people he thought *foolish*. ",
                 "The writer half admires it.",
             ]
             answering = Task {
                 // A pause before each piece, so that there is time to stop part way.
-                for piece in pieces {
+                for (index, piece) in pieces.enumerated() {
                     try? await Task.sleep(for: .seconds(0.2))
                     guard !Task.isCancelled else { return }
-                    if fails {
+                    if index == failsAt {
                         onEvent?(id, .failed(.signedOut))
                         return
                     }

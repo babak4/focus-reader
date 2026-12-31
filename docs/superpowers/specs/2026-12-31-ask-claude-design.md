@@ -80,6 +80,7 @@ The connection sits behind a protocol, as speech does, so that 3 can replace 1.
 - While the box has the keyboard, Space and the arrows belong to it. Otherwise they control reading as usual. `KeyCatcher` today takes them ahead of everything in the window. Esc closes the panel from either **(call)**.
 - Only one of this panel and the settings panels is open at a time **(call)**.
 - Since changed: in a narrow window the button is only its icon; on an image note it stays enabled while the panel is open, to close it; and the panel follows the end of the discussion only for a reader who is there or has just asked.
+- Since changed: a jump from the wait after a paragraph, with the panel or the contents list open, starts nothing until that is closed. While the panel asks the reader to agree, Space does not start reading.
 - The answer appears as it arrives. While it does, Ask becomes Stop. After Stop, what has arrived stays and the next question can be asked **(call)**.
 - Answers can be selected and copied. Bold and italic are shown as such; anything else is plain text **(call)**.
 
@@ -129,6 +130,8 @@ A short line in the panel, with the question kept so it can be asked again **(ca
 Reading is never affected.
 
 Since changed: the 60 seconds count from the question or the latest piece of the answer, not only from asking.
+
+Since changed: the question returns to the box only if the box is empty and nothing of the answer had arrived. Otherwise the exchange stays, with what arrived and an "Ask again" button, and is not retold to a new process.
 
 ## Parts and tests
 

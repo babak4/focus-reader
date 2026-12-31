@@ -31,9 +31,9 @@ Focus Reader is for people who lose focus and drift when reading long pages. It 
 text at a time and moves a highlight through it, so there is always one obvious place to look.
 
 If you do drift, it should be easy to find your place again, so the window stays quiet, with no
-moving counters. The app has no account of its own and no telemetry. It is deliberately not a library manager or
-a note-taking tool, it does not open DRM-protected or password-protected files, and it is only for
-the Mac.
+moving counters. The app has no account of its own and no telemetry. It is deliberately not a
+library manager or a note-taking tool, it does not open DRM-protected or password-protected files,
+and it is only for the Mac.
 
 ## Install
 
@@ -167,7 +167,9 @@ This is optional, for people who use their own Claude Code. It is not made or en
 
 Press **Ask** (⌘K) and type a question about what you are reading, such as "What does this mean?".
 Claude answers in plain English under the text, and you can ask follow-ups. Reading pauses while the
-panel is open, and carries on when you close it if it was playing.
+panel is open, and carries on when you close it if it was playing, or if you moved on with the panel
+open while it waited after a paragraph. If an answer fails part way, what arrived stays, with an
+**Ask again** button.
 
 It needs [Claude Code](https://claude.com/claude-code), installed and signed in with your Claude
 plan:

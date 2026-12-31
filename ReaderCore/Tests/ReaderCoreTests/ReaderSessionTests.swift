@@ -431,6 +431,44 @@ private let longBook = Book(
         #expect(rig.session.position == at(0, 0, 4))
     }
 
+    @Test func aJumpWhileWaitingAndInterruptedCarriesOnOnlyAfterwards() {
+        // Back to a sentence of this paragraph, and on to the next paragraph.
+        let jumps = [
+            (ReaderSession.sentenceBack, at(0, 0, 3)), (ReaderSession.paragraphForward, at(0, 1, 0)),
+        ]
+        let causes: [ReaderSession.Interruption] = [.asking, .contents]
+        for (cause, (jump, place)) in causes.flatMap({ cause in jumps.map { (cause, $0) } }) {
+            let rig = Rig()
+            rig.session.waitAfterParagraph = true
+            rig.play(for: 60)
+            rig.session.interrupt(cause)
+
+            jump(rig.session)()
+
+            #expect(rig.session.state == .paused)
+            #expect(rig.session.position == place)
+            #expect(rig.clock.pending.isEmpty)
+            #expect(rig.saved.last == place)
+            rig.session.endInterruption(cause)
+            #expect(rig.session.state == .playing)
+            #expect(rig.session.position == place)
+        }
+    }
+
+    @Test func aPauseAfterAJumpWhileWaitingAndInterruptedIsNotUndone() {
+        let rig = Rig()
+        rig.session.waitAfterParagraph = true
+        rig.play(for: 60)
+        rig.session.interrupt(.asking)
+        rig.session.sentenceBack()
+
+        rig.session.pause()
+        rig.session.endInterruption(.asking)
+
+        #expect(rig.session.state == .paused)
+        #expect(rig.clock.pending.isEmpty)
+    }
+
     @Test func aPauseDuringAnInterruptionIsNotUndone() {
         // Asked for outright, as before sleep, and for going out of sight.
         for pause in [ReaderSession.pause, ReaderSession.pauseSilentReading] {

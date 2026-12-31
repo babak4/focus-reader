@@ -177,8 +177,14 @@ private let startingWords = 3
         position = navigator.sentenceStart(of: place)
         switch state {
         case .playing: run()
-        // Waiting is a stop made by playing, so a jump carries on.
-        case .waiting: play()
+        // Waiting is a stop made by playing, so a jump carries on, but not under an interruption.
+        case .waiting:
+            if interruptions.isEmpty {
+                play()
+            } else {
+                state = .paused
+                carriesOn = true
+            }
         case .finished: state = .paused
         case .paused: break
         }

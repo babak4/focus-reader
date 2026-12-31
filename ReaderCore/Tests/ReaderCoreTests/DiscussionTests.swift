@@ -218,6 +218,75 @@ private func at(_ paragraph: Int, _ word: Int) -> Position {
         discussion.draft = "And?"
         engine.send(.failed(.other))
         #expect(discussion.draft == "And?")
+        #expect(discussion.exchanges.map(\.question) == ["Why?"])
+        #expect(discussion.exchanges.map(\.state) == [.failed])
+        #expect(discussion.failure == .other && !discussion.isAnswering && engine.ends == 1)
+    }
+
+    @Test(arguments: ["", "And?"]) func aPartialAnswerSurvivesAFailure(draft: String) {
+        ask("Why?")
+        engine.send(.text("Bec"))
+        discussion.draft = draft
+        engine.send(.failed(.noConnection))
+        engine.send(.text("ause"))
+        #expect(discussion.exchanges.map(\.answer) == ["Bec"])
+        #expect(discussion.exchanges.map(\.state) == [.failed])
+        #expect(discussion.draft == draft && discussion.failure == .noConnection)
+    }
+
+    @Test func aFailedExchangeCanBeAskedAgain() {
+        ask("Why?")
+        engine.send(.text("Bec"))
+        engine.send(.failed(.other))
+        discussion.draft = "And?"
+        discussion.scope = .sentence
+        let failed = discussion.exchanges[0].id
+
+        discussion.askAgain(failed)
+
+        #expect(discussion.exchanges.map(\.question) == ["Why?"])
+        #expect(discussion.exchanges.map(\.answer) == [""])
+        #expect(discussion.isAnswering && discussion.exchanges[0].id != failed)
+        #expect(discussion.draft == "And?" && discussion.failure == nil)
+        #expect(
+            engine.asked.last?.message
+                == askMessage("Why?", passage: "One two, three.", after: nil, earlier: []))
+    }
+
+    @Test func nothingIsAskedAgainWhileAnswering() {
+        ask("Why?")
+        engine.send(.text("Bec"))
+        engine.send(.failed(.other))
+        let failed = discussion.exchanges[0].id
+        ask("And?")
+
+        discussion.askAgain(failed)
+
+        #expect(engine.asked.count == 2)
+        #expect(discussion.exchanges.map(\.question) == ["Why?", "And?"])
+    }
+
+    @Test func onlyAFailedExchangeIsAskedAgain() {
+        ask("Why?")
+        engine.send(.finished)
+        discussion.askAgain(discussion.exchanges[0].id)
+        discussion.askAgain(99)
+        #expect(engine.asked.count == 1 && discussion.exchanges.count == 1)
+    }
+
+    @Test func failedTurnsAreNotRetold() {
+        ask("Why?")
+        engine.send(.text("Bec"))
+        engine.send(.failed(.other))
+        // Nothing else was said, so the passage goes again.
+        ask("And?")
+        #expect(engine.asked[1].message == askMessage("And?", passage: first, after: nil, earlier: []))
+        engine.send(.text("So."))
+        engine.send(.finished)
+        engine.loseConversation()
+        ask("So?")
+        let turn = AskTurn(passage: first, question: "And?", answer: "So.")
+        #expect(engine.asked[2].message == askMessage("So?", passage: first, after: nil, earlier: [turn]))
     }
 
     @Test func changingToTheSentenceSendsItWithTheNextQuestion() {

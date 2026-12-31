@@ -40,7 +40,9 @@ struct ReaderView: View {
             }
         }
         .foregroundStyle(Color(nsColor: palette.text))
-        .background(KeyCatcher(panelOpen: model.panel != nil, onKey: press))
+        .background(
+            KeyCatcher(panelOpen: model.panel != nil, agreeing: isAgreeing, onKey: press)
+        )
         .onGeometryChange(for: CGFloat.self) {
             $0.size.height
         } action: {
@@ -93,6 +95,11 @@ struct ReaderView: View {
             wake()
         }
         .onDisappear { fading?.cancel() }
+    }
+
+    /// The panel for asking is waiting for the reader to agree to what is sent.
+    private var isAgreeing: Bool {
+        model.panel == .ask && model.current?.discussion.needsAgreement == true
     }
 
     @ViewBuilder private var askPanel: some View {
@@ -192,6 +199,7 @@ private enum ReaderKey {
 /// Takes the reading keys ahead of whatever has focus, so that no button swallows Space.
 private struct KeyCatcher: NSViewRepresentable {
     let panelOpen: Bool
+    let agreeing: Bool
     let onKey: (ReaderKey) -> Void
 
     func makeNSView(context: Context) -> KeyCatcherView {
@@ -200,12 +208,14 @@ private struct KeyCatcher: NSViewRepresentable {
 
     func updateNSView(_ view: KeyCatcherView, context: Context) {
         view.panelOpen = panelOpen
+        view.agreeing = agreeing
         view.onKey = onKey
     }
 }
 
 private final class KeyCatcherView: NSView {
     var panelOpen = false
+    var agreeing = false
     var onKey: ((ReaderKey) -> Void)?
     private var monitor: Any?
 
@@ -226,6 +236,8 @@ private final class KeyCatcherView: NSView {
             {
                 return event
             }
+            // Space is for pressing Continue or Cancel, not for starting to read past them.
+            if agreeing, key == .playPause { return event }
             // While a panel is open, a control there that has the keyboard keeps its
             // keys, though a slider has no use for Space.
             if panelOpen, key != .escape, let control = window?.firstResponder as? NSControl,

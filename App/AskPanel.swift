@@ -31,7 +31,7 @@ struct AskPanel: View {
             header.measured($headHeight)
             if !discussion.exchanges.isEmpty {
                 Exchanges(
-                    discussion: discussion, soft: Color(nsColor: palette.soft),
+                    discussion: discussion, palette: style.palette,
                     room: maxHeight - headHeight - footHeight - 2 * spacing - 2 * margin)
             }
             foot.measured($footHeight)
@@ -140,7 +140,7 @@ struct AskPanel: View {
 /// to the end as more arrives, unless the reader has scrolled back to an earlier answer.
 private struct Exchanges: View {
     let discussion: Discussion
-    let soft: Color
+    let palette: Palette
     let room: CGFloat
 
     /// The height of the exchanges in full.
@@ -152,7 +152,7 @@ private struct Exchanges: View {
         ScrollViewReader { scroller in
             let follow = { if atEnd { scroller.scrollTo(endOfExchanges, anchor: .bottom) } }
             ScrollView {
-                ExchangeRows(discussion: discussion, soft: soft)
+                ExchangeRows(discussion: discussion, palette: palette)
                     .measured($talkHeight)
                     .id(endOfExchanges)
             }
@@ -163,13 +163,15 @@ private struct Exchanges: View {
                     offset: $0.contentOffset.y, talk: $0.contentSize.height,
                     room: $0.containerSize.height)
             } action: { old, new in
-                // Only a move with nothing resized is the reader's own, or a scroll to the end.
+                // With all of it in view, the reader is at its end, whatever was resized.
+                if new.talk <= new.room + endSlack { atEnd = true }
+                // Otherwise only a move with nothing resized is the reader's own, or a scroll to the end.
                 guard old.talk == new.talk, old.room == new.room else { return }
                 atEnd = new.offset + new.room >= new.talk - endSlack
             }
             // One just asked is what the reader is looking for.
-            .onChange(of: discussion.exchanges.count) { old, new in
-                if new > old { atEnd = true }
+            .onChange(of: discussion.exchanges.last?.id) { old, new in
+                if (new ?? 0) > (old ?? 0) { atEnd = true }
             }
             .onChange(of: talkHeight) { follow() }
             .onChange(of: height) { follow() }
@@ -184,11 +186,15 @@ private struct Exchanges: View {
 /// Apart from what is around them, so that typing does not build them again.
 private struct ExchangeRows: View {
     let discussion: Discussion
-    let soft: Color
+    let palette: Palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(discussion.exchanges) { ExchangeRow(exchange: $0, soft: soft) }
+            ForEach(discussion.exchanges) { exchange in
+                ExchangeRow(
+                    exchange: exchange, palette: palette, canAskAgain: !discussion.isAnswering,
+                    askAgain: { discussion.askAgain(exchange.id) })
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -196,9 +202,12 @@ private struct ExchangeRows: View {
 
 private struct ExchangeRow: View {
     let exchange: Discussion.Exchange
-    let soft: Color
+    let palette: Palette
+    let canAskAgain: Bool
+    let askAgain: () -> Void
 
     var body: some View {
+        let soft = Color(nsColor: palette.soft)
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text("You")
                 .foregroundStyle(soft)
@@ -217,6 +226,11 @@ private struct ExchangeRow: View {
                     Text("…")
                         .foregroundStyle(soft)
                         .accessibilityLabel("Waiting for the answer")
+                }
+                if exchange.state == .failed {
+                    Button("Ask again", action: askAgain)
+                        .buttonStyle(ReaderButtonStyle(palette: palette))
+                        .disabled(!canAskAgain)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
