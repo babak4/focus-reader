@@ -70,6 +70,8 @@ enum Panel {
     private var request = 0
     /// The latest of those, cancelled when another comes so that its download stops.
     @ObservationIgnored private var opening: Task<Void, Never>?
+    /// The book that one is after, as far as is known before it is read, and where it is.
+    @ObservationIgnored private var wanted: (id: String?, url: URL)?
     private var shown = 0
 
     init(directory: URL, engine: SpeechEngine) {
@@ -107,6 +109,7 @@ enum Panel {
         isOpening = true
         notice = nil
         showOpenURL = false
+        wanted = (id ?? (address.isFileURL ? nil : webBookID(for: address)), address)
         let useKept = id != nil && !forceReload
         opening = Task {
             do {
@@ -116,7 +119,13 @@ enum Panel {
                 if let downloaded {
                     // Done before the book is listed, so that removing it cannot cross the write.
                     await keep(downloaded, for: book.id, in: storage)
-                    guard mine == request else { return }
+                    guard mine == request else {
+                        // Removing a book that is not listed deletes only what was just written.
+                        if !storage.recents.contains(where: { $0.id == book.id }) {
+                            storage.remove(bookID: book.id)
+                        }
+                        return
+                    }
                 }
                 isOpening = false
                 // A web page's id comes from its address, so only a file can hold another book.
@@ -146,7 +155,7 @@ enum Panel {
     /// Opens what the reader typed, afresh.
     func openURLString(_ raw: String) {
         guard let url = normalizeWebURL(raw) else {
-            notice = Notice(message: "Enter a valid web address (http or https).")
+            notice = Notice(message: invalidAddressMessage)
             return
         }
         open(url, forceReload: true)
@@ -249,6 +258,16 @@ enum Panel {
     }
 
     func remove(_ recent: RecentBook) {
+        // One on its way would be listed again when it arrived.
+        if isOpening, let wanted,
+            wanted.id == recent.id
+                || wanted.url.isFileURL
+                    && recent.fileURL?.standardizedFileURL == wanted.url.standardizedFileURL
+        {
+            opening?.cancel()
+            request += 1
+            isOpening = false
+        }
         storage.remove(bookID: recent.id)
         missing.remove(recent.id)
     }

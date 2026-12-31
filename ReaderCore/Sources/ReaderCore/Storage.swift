@@ -213,7 +213,13 @@ public struct RecentBook: Codable, Identifiable, Sendable {
         recents.removeAll { $0.id == bookID }
         write(recents, to: recentsFile)
         if let file = cacheFile(for: bookID) {
-            try? FileManager.default.removeItem(at: file)
+            do {
+                try FileManager.default.removeItem(at: file)
+            } catch CocoaError.fileNoSuchFile {
+                // Most books have no copy.
+            } catch {
+                NSLog("Could not delete %@: %@", file.lastPathComponent, error.localizedDescription)
+            }
         }
     }
 

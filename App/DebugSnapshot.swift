@@ -30,7 +30,7 @@
     ///   has gone out of sight or come back, and `sleep:system` and `sleep:screens` that the Mac or
     ///   its displays are going to sleep, all without anything of the sort happening;
     ///   `url:open` presents the Open URL sheet, and `reload:first` downloads the first web page
-    ///   among the recents again. Actions are split at `,` and `:`, so none can hold an address
+    ///   among the recents again, over the network. Actions are split at `,` and `:`, so none can hold an address
     /// - `-snapshot /path/out.png`: draw the window into this file and quit
     ///
     /// A run that acts or takes a snapshot has a voice that says nothing, and its Open URL sheet
@@ -74,8 +74,11 @@
             if arguments.contains("-recents") { addRecents(to: model) }
             if arguments.contains("-sample") { model.present(sampleBook(), at: position) }
             if let target = value("-open") {
-                let isAddress = target.hasPrefix("http://") || target.hasPrefix("https://")
-                model.open((isAddress ? URL(string: target) : nil) ?? URL(filePath: target))
+                if target.prefixMatch(of: /(?i)https?:\/\//) != nil {
+                    model.openURLString(target)
+                } else {
+                    model.open(URL(filePath: target))
+                }
             }
             if let path = value("-locate"),
                 let gone = model.storage.recents.first(where: { !$0.isWeb && $0.fileURL == nil })

@@ -3,6 +3,9 @@ import AppKit
 import ReaderCore
 import SwiftUI
 
+/// What is said of an address that was typed and cannot be one.
+let invalidAddressMessage = "Enter a valid web address (http or https)."
+
 struct OpenURLSheet: View {
     let model: AppModel
     let palette: Palette
@@ -25,7 +28,7 @@ struct OpenURLSheet: View {
             .focused($focused)
             .onChange(of: address) { rejected = false }
             // Always there, so that the hint moves nothing.
-            Text(rejected ? "Enter a valid web address (http or https)." : " ")
+            Text(rejected ? invalidAddressMessage : " ")
                 .font(.system(size: 11))
                 .foregroundStyle(Color(nsColor: palette.soft))
                 .accessibilityHidden(!rejected)
