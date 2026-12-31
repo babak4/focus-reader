@@ -47,8 +47,10 @@ private func says(_ text: String) -> String {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    func wait(for seconds: Double = 5, until done: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(seconds)
+    /// The limit is generous, as a busy Mac runs every suite at once. What a test must tell apart from
+    /// success takes far longer than this, or never ends.
+    func wait(until done: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
         while !done() {
             try #require(ContinuousClock.now < deadline, "gave up waiting")
             try await Task.sleep(for: .milliseconds(10))
@@ -127,7 +129,7 @@ private func says(_ text: String) -> String {
     }
 
     @Test func writingToAClosedPipeIsAFailureNotACrash() async throws {
-        let rig = try Rig("exec 0<&-; sleep 5")
+        let rig = try Rig("exec 0<&-; sleep 30")
         rig.engine.ask(String(repeating: "a", count: 200_000), id: 1)
         try await rig.wait(forEvents: 1)
         #expect(rig.events.map(\.event) == [.failed(.ended)])
@@ -137,25 +139,25 @@ private func says(_ text: String) -> String {
     @Test func aFailedWriteLosesNothingThatWasPrinted() async throws {
         let signedOut = #"{"type":"result","is_error":true,"api_error":"no_credential"}"#
         // It says why only as it is stopped, which is after the write has failed.
-        let rig = try Rig("trap 'echo '\\''\(signedOut)'\\''; exit' TERM; exec 0<&-; sleep 5 & wait")
+        let rig = try Rig("trap 'echo '\\''\(signedOut)'\\''; exit' TERM; exec 0<&-; sleep 30 & wait")
         rig.engine.ask(String(repeating: "a", count: 200_000), id: 1)
         try await rig.wait(forEvents: 1)
         #expect(rig.events.map(\.event) == [.failed(.signedOut)])
     }
 
     @Test func anExitIsToldWhileSomethingItStartedHoldsThePipe() async throws {
-        let rig = try Rig("read line; sleep 5 & exit 1")
+        let rig = try Rig("read line; sleep 30 & exit 1")
         rig.engine.ask("Why?", id: 1)
-        try await rig.wait(for: 2) { !rig.events.isEmpty }
+        try await rig.wait { !rig.events.isEmpty }
         #expect(rig.events.map(\.event) == [.failed(.ended)])
     }
 
     @Test func anExitIsToldWhileSomethingItStartedKeepsPrinting() async throws {
-        // For 10 seconds, or until the pipe is closed.
-        let chatter = "i=0; while [ $i -lt 500 ] && echo x; do i=$((i + 1)); sleep 0.02; done"
+        // For 30 seconds, or until the pipe is closed.
+        let chatter = "i=0; while [ $i -lt 1500 ] && echo x; do i=$((i + 1)); sleep 0.02; done"
         let rig = try Rig("read line; (\(chatter)) & exit 1")
         rig.engine.ask("Why?", id: 1)
-        try await rig.wait(for: 3) { !rig.events.isEmpty }
+        try await rig.wait { !rig.events.isEmpty }
         #expect(rig.events.map(\.event) == [.failed(.ended)])
     }
 
@@ -166,7 +168,7 @@ private func says(_ text: String) -> String {
         let pid = try #require(rig.texts.first.flatMap { pid_t($0.text) })
         defer { kill(pid, SIGKILL) }
         rig.engine.end()
-        try await rig.wait(for: 4) { kill(pid, 0) != 0 }
+        try await rig.wait { kill(pid, 0) != 0 }
     }
 
     @Test func aProgramThatIsGoneIsAFailure() throws {
@@ -186,7 +188,7 @@ private func says(_ text: String) -> String {
         let pid = try #require(rig.texts.first.flatMap { pid_t($0.text) })
         rig.engine.end()
         let count = rig.events.count
-        try await rig.wait(for: 2) { kill(pid, 0) != 0 }
+        try await rig.wait { kill(pid, 0) != 0 }
         try await Task.sleep(for: .milliseconds(500))
         #expect(rig.events.count == count)
     }

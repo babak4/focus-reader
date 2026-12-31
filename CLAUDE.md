@@ -82,11 +82,11 @@ Not to be simplified away:
   reading it, or macOS shows its paste alert.
 
 **Session and pacers.** `ReaderSession` owns position and state; a `Pacer` walks one paragraph
-(`TimerPacer` silently, `SpeechPacer` aloud). A paragraph without words (an image note) gets no pacer, only
-a timer. A jump from the wait after a paragraph plays on,
-but with the contents list or ask panel open only once that closes. Stale callbacks must stay harmless, and each layer guards itself: the session listens only to the
-`active` pacer, `TimerPacer` counts runs, `SpeechPacer` matches utterance ids and the engine its
-`currentID`. Resuming, jumping and turning the voice on go to the start of a sentence.
+(`TimerPacer` silently, `SpeechPacer` aloud). A paragraph without words (an image note) gets no pacer, only a
+timer. A jump from the wait after a paragraph plays on, but with the contents list or ask panel open only once
+that closes. Stale callbacks must stay harmless, and each layer guards itself: the session listens only to the
+`active` pacer, `TimerPacer` counts runs, `SpeechPacer` matches utterance ids and the engine its `currentID`.
+Resuming, jumping and turning the voice on go to the start of a sentence.
 
 **Word highlighting aloud** rests on measurements in [docs/voice-check.md](docs/voice-check.md):
 - One utterance per sentence, as a longer one once returned a range that jumped backwards.
