@@ -5,9 +5,12 @@
 
     /// Any of these makes a debug run, which keeps its settings and places in a temporary folder:
     /// - `-sample`: open the sample book, at `-position 0,2,0` (chapter, paragraph, word)
-    /// - `-recents`: list some books on the opening screen, the last of them with its file gone
-    /// - `-open /path/book.epub`: open a file as if asked to
-    /// - `-locate /path/book.epub`: offer this file for the first book whose own is gone
+    /// - `-recents`: list some books and a web page on the opening screen, the last of them a book
+    ///   with its file gone
+    /// - `-open /path/book.epub`: open a file as if asked to; an address beginning `http://` or
+    ///   `https://` downloads that page
+    /// - `-locate /path/book.epub`: offer this file for the first book whose own is gone (web pages
+    ///   have none, and are passed over)
     /// - `-settings`: open the type panel
     /// - `-storage /path/folder`: keep settings and places there, to carry them between runs
     ///
@@ -25,10 +28,13 @@
     ///   `front:x` keeps the window above other apps' windows, so that it is drawn while being
     ///   measured; `close` presses the window's close button; `cover:x` and `uncover:x` say the window
     ///   has gone out of sight or come back, and `sleep:system` and `sleep:screens` that the Mac or
-    ///   its displays are going to sleep, all without anything of the sort happening
+    ///   its displays are going to sleep, all without anything of the sort happening;
+    ///   `url:open` presents the Open URL sheet, and `reload:first` downloads the first web page
+    ///   among the recents again. Actions are split at `,` and `:`, so none can hold an address
     /// - `-snapshot /path/out.png`: draw the window into this file and quit
     ///
-    /// A run that acts or takes a snapshot has a voice that says nothing.
+    /// A run that acts or takes a snapshot has a voice that says nothing, and its Open URL sheet
+    /// does not look at the clipboard. A sheet is drawn into a file of its own, `out-0.png`.
     struct DebugOptions {
         private let arguments: [String]
 
@@ -67,9 +73,12 @@
             if let font = value("-font") { model.storage.settings.font = font }
             if arguments.contains("-recents") { addRecents(to: model) }
             if arguments.contains("-sample") { model.present(sampleBook(), at: position) }
-            if let path = value("-open") { model.open(URL(filePath: path)) }
+            if let target = value("-open") {
+                let isAddress = target.hasPrefix("http://") || target.hasPrefix("https://")
+                model.open((isAddress ? URL(string: target) : nil) ?? URL(filePath: target))
+            }
             if let path = value("-locate"),
-                let gone = model.storage.recents.first(where: { $0.fileURL == nil })
+                let gone = model.storage.recents.first(where: { !$0.isWeb && $0.fileURL == nil })
             {
                 model.open(URL(filePath: path), expecting: gone.id)
             }
@@ -107,7 +116,7 @@
             }
         }
 
-        /// Lists made-up books, deleting the file behind the last one listed.
+        /// Lists made-up books and a web page, deleting the file behind the last book listed.
         @MainActor private func addRecents(to model: AppModel) {
             let sample = sampleBook()
             let folder = FileManager.default.temporaryDirectory
@@ -127,6 +136,12 @@
                     Position(chapter: chapter, paragraph: 1, word: 0), bookID: book.id)
             }
             try! FileManager.default.removeItem(at: folder.appending(path: "0.epub"))
+            let address = URL(string: "https://example.com/notes/lighthouse")!
+            let page = Book(
+                id: webBookID(for: address), title: "Notes from a Lighthouse Keeper",
+                chapters: sample.chapters, toc: sample.toc)
+            _ = try! model.storage.opened(page, at: address)
+            model.storage.savePlace(Position(chapter: 1, paragraph: 1, word: 0), bookID: page.id)
             model.findMissing()
         }
 
@@ -176,6 +191,12 @@
                 model.toggle(.type)
             case ("panel", "reading"):
                 model.toggle(.reading)
+            case ("url", "open"):
+                model.presentOpenURL()
+            case ("reload", "first"):
+                guard let page = model.storage.recents.first(where: \.isWeb)
+                else { fatalError("No web page to reload") }
+                model.reload(page)
             case ("front", _):
                 window.level = .floating
                 window.orderFrontRegardless()

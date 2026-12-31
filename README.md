@@ -1,12 +1,21 @@
 # Focus Reader
 
-A Mac app for reading EPUB books a little at a time. It shows one paragraph, and of that only a few
-lines, and moves a highlight through it word by word. It can also read aloud, with the highlight
-following the voice. It works offline, with the voices that come with macOS, or with the Kokoro
-neural voices if you install them.
+A Mac app for reading EPUB books, PDFs and web pages a little at a time. It shows one paragraph,
+and of that only a few lines, and moves a highlight through it word by word. It can also read
+aloud, with the highlight following the voice. Apart from downloading web pages it works offline,
+with the voices that come with macOS, or with the Kokoro neural voices if you install them.
 
-It opens DRM-free EPUB 2 and EPUB 3 books. Pictures are noted and tables and footnotes are left
-out. English only.
+It opens:
+
+- DRM-free EPUB 2 and EPUB 3 books.
+- PDFs that hold text. Page numbers and running heads are dropped.
+- Web pages: the article on a page, or a link straight to a PDF, an EPUB or a text file.
+
+In EPUB books and web pages, pictures are noted and tables and footnotes are left out. English
+only.
+
+It cannot read scanned PDFs that are only pictures of pages (there is no OCR), password-protected
+PDFs, or web pages that need JavaScript, a login or a subscription to show their text.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/reading-dark.png">
@@ -21,7 +30,8 @@ text at a time and moves a highlight through it, so there is always one obvious 
 
 If you do drift, it should be easy to find your place again, so the window stays quiet, with no
 moving counters. There is no account and no telemetry. It is deliberately not a library manager or
-a note-taking tool, it does not open DRM-protected books, and it is only for the Mac.
+a note-taking tool, it does not open DRM-protected or password-protected files, and it is only for
+the Mac.
 
 ## Install
 
@@ -94,16 +104,21 @@ make uninstall
 ```
 
 This removes the app and leaves `~/Library/Application Support/FocusReader`, which holds your
-settings and places, and the Kokoro files if you installed them. Delete that folder too if you
-want. To remove only the Kokoro files (333 MB), run `./scripts/install-kokoro.sh --uninstall`, which
-keeps voices you added yourself. Your books are not touched.
+settings, places and downloaded pages, and the Kokoro files if you installed them. Delete that folder
+too if you want. To remove only the Kokoro files (333 MB), run
+`./scripts/install-kokoro.sh --uninstall`, which keeps voices you added yourself. Your books are not touched.
 
 If you installed with `INSTALL_DIR`, give it again when you update or uninstall.
 
 ## Use
 
-Open a book with the Open button, by dragging the file onto the window, or from Finder with Open
-With. It reopens at the sentence where you stopped.
+Open a book or PDF with the Open button, by dragging the file onto the window, or from Finder with
+Open With. Open a web page with **Open URL…** (⌘L), or by dragging a link onto the window. Each
+reopens at the sentence where you stopped.
+
+Only the pages you open are downloaded, and no cookies are sent from your browser or kept. A copy
+of each is saved, so that reopening it from your books needs no internet. To fetch it afresh, choose
+**Reload** from its right-click menu; if the page has changed, your place may move.
 
 The bar at the top has:
 
@@ -127,7 +142,8 @@ it stays off (the voice menu says **None**) until you pick a voice.
 | ← / → | Sentence back or forward |
 | ↑ / ↓ | Paragraph back or forward |
 | Esc | Close a panel |
-| ⌘O | Open a book |
+| ⌘O | Open a file |
+| ⌘L | Open a web address (Open URL…) |
 | ⌘W | Close the book, then the window |
 | ⌘Q | Quit |
 
@@ -136,7 +152,9 @@ playing, the first three words still count as the start.
 After clicking a slider in a panel, the arrow keys move that slider until the panel is closed.
 The speed slider never takes them.
 
-Settings and places are kept in `~/Library/Application Support/FocusReader`.
+Settings and places are kept in `~/Library/Application Support/FocusReader`, and the copies of web
+pages in its `cache` folder. Removing a page from the list deletes its copy. Your own files are
+never deleted.
 
 ## Better voices
 

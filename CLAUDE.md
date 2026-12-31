@@ -2,8 +2,9 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Focus Reader is a Mac EPUB reader. [README.md](README.md) covers requirements and use, and the
-[design spec](docs/superpowers/specs/2026-12-30-focus-reader-design.md) what the app should do, and why.
+Focus Reader is a Mac reader for EPUB books, PDFs and web pages. [README.md](README.md) covers requirements
+and use, and the [design spec](docs/superpowers/specs/2026-12-30-focus-reader-design.md) what the app should
+do, and why.
 
 ## Commands
 
@@ -36,14 +37,32 @@ The app icon is drawn by `swift scripts/make-icon.swift`: change the script, not
 over it. Only ReaderCore has tests, so logic worth testing belongs there. Tests fake time and speech
 through the `Scheduler` and `SpeechEngine` protocols.
 
-**Flow.** `AppModel.open` runs `importEPUB` off the main actor (only the latest request wins).
+**Flow.** `AppModel.open` runs `importDocument` (a file) or `importPage` (a web address) off the main actor.
+Only the latest request wins, and it cancels the one before, download and all. A page opened from the recent
+books is read from its kept copy; typing its address, dropping its link or Reload downloads it again.
 `Storage.opened` returns the saved place, and `present` builds a `ReaderSession` with a new `TimerPacer` and
 the app's one `SpeechPacer`. Keys and buttons call the session; views observe its `position` and `state`.
 
-**Book model.** The importer reads files in spine order and divides chapters by the contents list (nav,
-else NCX). A `Position` is (chapter, paragraph, word) indexes, and text ranges are UTF-16. Saved places are
-those indexes, so a change to extraction or sentence/word splitting can move readers' places. The book id is
-the SHA-256 of the file.
+**Book model.** `DocumentImporter` tells EPUB from PDF by a file's first bytes, then by its name. The EPUB
+importer reads files in spine order and divides chapters by the contents list (nav, else NCX). `PDFImporter`
+takes printed lines from PDFKit, `PDFTextCleanup` rebuilds paragraphs, and chapters come from the outline,
+else the headings. `WebImporter` downloads an address and reads it as a PDF, EPUB, text file or web page, in
+which `ArticleExtractor` finds the article. A `Position` is (chapter, paragraph, word) indexes, and text
+ranges are UTF-16. Saved places are those indexes, so a change to EPUB extraction, PDF cleanup, article
+extraction or sentence/word splitting can move readers' places. A file's book id is its SHA-256.
+
+Not to be simplified away:
+- A web book's id comes from the address asked for (`webBookID`), not the content or where redirects end, so
+  that a changed page or redirect does not lose the place.
+- Running heads (`strippingFurniture`) are first or last lines, compared without digits, that recur on much
+  of a PDF or on pages close together. A line at heading size is never one, nor is a heading the outline
+  names on the page it leads to.
+- `ArticleExtractor.mainContent` picks the article in a fixed order: within a `main` with enough text, its
+  titled `article`, else one with most of its text, else all of it; without such a `main`, the titled
+  `article`, a long enough one, a list of entries, then the best-scoring block.
+- `project.yml` turns App Transport Security off (`NSAllowsArbitraryLoads`), for `http` addresses.
+- `OpenURLSheet` asks the system whether the clipboard looks like an address (`detectedPatterns`) before
+  reading it, or macOS shows its paste alert.
 
 **Session and pacers.** `ReaderSession` owns position and state; a `Pacer` walks one paragraph
 (`TimerPacer` silently, `SpeechPacer` aloud). A paragraph without words (an image note) gets no pacer, only
@@ -80,7 +99,9 @@ Application Support. Not to be simplified away:
 - `KokoroText` rewrites what Kokoro drops or misreads (decimals, `%`, `&`, "21st") and maps it back.
 
 **Storage.** The session reports the place on a jump, on stopping and every 5 s while playing; `AppModel` also
-saves on leaving a book or quitting. `Storage` writes each change at once. Undecodable JSON is moved aside to
+saves on leaving a book or quitting. `Storage` writes each change at once. A web page's entry has a `webURL`
+and no bookmark, and what was downloaded is kept in `cache/`, which removing the entry deletes. Only `url-`
+ids become file names there, as ids are read from a file. Undecodable JSON is moved aside to
 `*.corrupt`; a file that cannot be read or moved is not written over in that run. Bad recent-book entries are
 dropped after keeping a copy. `Settings` decodes field by field, so a new setting needs its own line in
 `init(from:)` or it is never loaded back, and a numeric one a line in `clamped`.

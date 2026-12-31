@@ -59,6 +59,10 @@ struct OpenURLSheet: View {
     /// Fills in an address on the clipboard. The text is read only once the system, which can
     /// tell without showing its paste alert, says it is likely to be one.
     private func offerCopiedAddress() async {
+        #if DEBUG
+            // A run with no one at it has no business with the reader's clipboard.
+            if DebugOptions(ProcessInfo.processInfo.arguments).isAutomated { return }
+        #endif
         let pasteboard = NSPasteboard.general
         guard pasteboard.accessBehavior != .alwaysDeny,
             let found = try? await pasteboard.detectedPatterns(for: [\.probableWebURL]),
