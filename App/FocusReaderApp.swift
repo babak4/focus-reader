@@ -25,7 +25,8 @@ struct FocusReaderApp: App {
     }
 }
 
-/// The File menu: Open, and a Close that puts the book away before it closes the window.
+/// The File menu: Open, and a Close that puts the book away before it closes the window. And in
+/// the Edit menu, asking about the text.
 private struct FileCommands: Commands {
     let model: AppModel
 
@@ -36,6 +37,11 @@ private struct FileCommands: Commands {
             Button("Open URL…") { model.presentOpenURL() }
                 .keyboardShortcut("l")
         }
+        CommandGroup(after: .pasteboard) {
+            Button("Ask a Question…") { model.toggleAsk() }
+                .keyboardShortcut("k")
+                .disabled(!model.canToggleAsk)
+        }
         CommandGroup(replacing: .saveItem) {
             Button(model.current == nil ? "Close" : "Close Book") { model.closeBookOrWindow() }
                 .keyboardShortcut("w")
@@ -43,7 +49,7 @@ private struct FileCommands: Commands {
     }
 }
 
-/// One model, engine and pacer for the life of the app, so that no synthesizer is ever let go.
+/// One model, engine, pacer and asker for the life of the app, so that no synthesizer is ever let go.
 @MainActor private let model: AppModel = {
     #if DEBUG
         // Debug runs never touch the reader's own settings, and automated ones make no sound.
@@ -51,12 +57,14 @@ private struct FileCommands: Commands {
         if options.isDebugRun {
             return AppModel(
                 directory: options.storage,
-                engine: options.isAutomated ? SilentEngine() : voices())
+                engine: options.isAutomated ? SilentEngine() : voices(),
+                // Automated runs never start the real `claude`.
+                asker: options.isAutomated ? CannedAskEngine() : ClaudeEngine())
         }
     #endif
     return AppModel(
         directory: .applicationSupportDirectory.appending(path: "FocusReader"),
-        engine: voices())
+        engine: voices(), asker: ClaudeEngine())
 }()
 
 /// The engine that makes real sound.
@@ -64,6 +72,12 @@ private struct FileCommands: Commands {
     HybridSpeechEngine(
         system: { SystemSpeechEngine() }, kokoro: { KokoroSpeechEngine() },
         release: { $0.dropPrefetched() })
+}
+
+@MainActor private func updateMenus() {
+    for menu in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] {
+        menu.delegate?.menuNeedsUpdate?(menu)
+    }
 }
 
 /// A file, or a web page.
@@ -122,6 +136,11 @@ private struct RootView: View {
             // Nil, until a theme is chosen, leaves it to the system.
             .preferredColorScheme(settings.dark.map { $0 ? .dark : .light })
             .onChange(of: settings) { model.applySettings() }
+            // SwiftUI brings a menu up to date only as it is opened, and until then ⌘K would
+            // find its item as it was.
+            .onChange(of: model.canToggleAsk, initial: true) {
+                DispatchQueue.main.async { updateMenus() }
+            }
             .onReceive(
                 NotificationCenter.default.publisher(
                     for: NSApplication.didBecomeActiveNotification)
@@ -137,7 +156,7 @@ private struct RootView: View {
         if let current = model.current {
             ReaderView(model: model, book: current.book, session: current.session, style: style)
                 .overlay(alignment: .topTrailing) {
-                    if let panel = model.panel {
+                    if let panel = model.panel, panel != .ask {
                         SettingsPanel(model: model, panel: panel, style: style)
                             // Just under the buttons, which are shorter than the bar.
                             .padding(

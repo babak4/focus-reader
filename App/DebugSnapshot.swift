@@ -31,10 +31,15 @@
     ///   its displays are going to sleep, all without anything of the sort happening;
     ///   `url:open` presents the Open URL sheet, and `reload:first` downloads the first web page
     ///   among the recents again, over the network. Actions are split at `,` and `:`, so none can hold an address
+    ///   `ask:open` asks for the panel for asking, as ⌘K (`key:cmd-k`) does; `ask:agree` agrees to
+    ///   what is sent, `ask:stop` stops the answer, `ask:sentence` and `ask:paragraph` choose the
+    ///   passage, `ask:fail` has the next question fail as signed out, and any other `ask:Why?` asks
+    ///   that
     /// - `-snapshot /path/out.png`: draw the window into this file and quit
     ///
-    /// A run that acts or takes a snapshot has a voice that says nothing, and its Open URL sheet
-    /// does not look at the clipboard. A sheet is drawn into a file of its own, `out-0.png`.
+    /// A run that acts or takes a snapshot has a voice that says nothing, a stand-in for Claude
+    /// that prints what it is asked and answers with the same words, and its Open URL sheet does
+    /// not look at the clipboard. A sheet is drawn into a file of its own, `out-0.png`.
     struct DebugOptions {
         private let arguments: [String]
 
@@ -169,6 +174,11 @@
                 " | size \(s.size) wpm \(s.wpm) speed \(s.listenSpeed) lines \(s.linesAbove)/"
                 + "\(s.linesBelow) wait \(s.waitAfterParagraph) aloud \(model.isAloud) "
                 + "panel \(model.panel.map { "\($0)" } ?? "none")"
+            if let discussion = model.current?.discussion {
+                line += " | asked \(discussion.exchanges.count) answering \(discussion.isAnswering)"
+                if discussion.needsAgreement { line += " agree?" }
+                if let failure = discussion.failure { line += " \(failure)" }
+            }
             if let notice = model.notice { line += " | \(notice.message)" }
             print(line)
             fflush(stdout)
@@ -194,6 +204,19 @@
                 model.toggle(.type)
             case ("panel", "reading"):
                 model.toggle(.reading)
+            case ("ask", let what):
+                let discussion = model.current?.discussion
+                switch what {
+                case "open": model.toggleAsk()
+                case "agree": discussion?.agree()
+                case "stop": discussion?.stop()
+                case "sentence": discussion?.scope = .sentence
+                case "paragraph": discussion?.scope = .paragraph
+                case "fail": (model.asker as? CannedAskEngine)?.failsNext = true
+                default:
+                    discussion?.draft = what
+                    discussion?.ask()
+                }
             case ("url", "open"):
                 model.presentOpenURL()
             case ("reload", "first"):
@@ -228,7 +251,7 @@
             case ("key", let name):
                 let codes: [String: UInt16] = [
                     "space": 49, "left": 123, "right": 124, "down": 125, "up": 126, "esc": 53,
-                    "cmd-w": 13, "cmd-q": 12,
+                    "cmd-w": 13, "cmd-q": 12, "cmd-k": 40,
                 ]
                 let isCommand = name.hasPrefix("cmd-")
                 let characters = isCommand ? String(name.suffix(1)) : " "
@@ -324,6 +347,47 @@
 
     extension NSEvent {
         @objc fileprivate class func debugHeldButtons() -> Int { 1 }
+    }
+
+    /// Stands in for Claude in automated runs: it prints what it is asked, and answers with the
+    /// same words, piece by piece.
+    final class CannedAskEngine: AskEngine {
+        var onEvent: ((Int, AskEvent) -> Void)?
+        let isAvailable = true
+        private(set) var hasConversation = false
+        /// The next question is to fail, as when signed out.
+        var failsNext = false
+        private var answering: Task<Void, Never>?
+
+        func ask(_ message: String, id: Int) {
+            print("ask \(id): \(message.replacingOccurrences(of: "\n", with: "⏎"))")
+            fflush(stdout)
+            hasConversation = true
+            let fails = failsNext
+            failsNext = false
+            let pieces = [
+                "It means **he had little patience** ", "with people he thought *foolish*. ",
+                "The writer half admires it.",
+            ]
+            answering = Task {
+                // A pause before each piece, so that there is time to stop part way.
+                for piece in pieces {
+                    try? await Task.sleep(for: .seconds(0.2))
+                    guard !Task.isCancelled else { return }
+                    if fails {
+                        onEvent?(id, .failed(.signedOut))
+                        return
+                    }
+                    onEvent?(id, .text(piece))
+                }
+                onEvent?(id, .finished)
+            }
+        }
+
+        func end() {
+            answering?.cancel()
+            hasConversation = false
+        }
     }
 
     /// Stands in for the voice in automated runs: it says nothing and reports nothing back.

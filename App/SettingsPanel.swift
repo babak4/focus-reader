@@ -50,6 +50,9 @@ struct SettingsPanel: View {
                 row("Wait after each paragraph") {
                     checkbox("Wait after each paragraph", $storage.settings.waitAfterParagraph)
                 }
+            case .ask:
+                // This panel is never shown for it.
+                EmptyView()
             }
         }
         .padding(.horizontal, 14)

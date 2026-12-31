@@ -9,6 +9,7 @@ struct OpenBook: Identifiable {
     let book: Book
     let session: ReaderSession
     let silent: TimerPacer
+    let discussion: Discussion
 }
 
 /// Reads a book off the main actor. Cancelling the caller's task stops a download.
@@ -33,9 +34,9 @@ struct Notice {
     var other: (book: Book, url: URL)?
 }
 
-/// A panel of settings that can lie over the reading window.
+/// A panel that can lie over the reading window: of settings, or for asking about the text.
 enum Panel {
-    case type, reading
+    case type, reading, ask
 }
 
 /// Which screen is showing, the book on it, and how books come and go.
@@ -47,7 +48,19 @@ enum Panel {
     /// The sheet that asks for a web address is up.
     var showOpenURL = false
     /// The panel that is open; never more than one.
-    private(set) var panel: Panel?
+    private(set) var panel: Panel? {
+        didSet {
+            guard (panel == .ask) != (oldValue == .ask) else { return }
+            // The text must not run on while it is being asked about.
+            if panel == .ask {
+                current?.session.interrupt()
+            } else {
+                current?.session.endInterruption()
+            }
+        }
+    }
+    /// Whether there is anything to answer questions, as last looked.
+    private(set) var canAsk = false
     /// The recent books whose files cannot be found.
     private(set) var missing: Set<String> = []
     private(set) var voices: [VoiceInfo] = []
@@ -66,6 +79,8 @@ enum Panel {
     @ObservationIgnored private var activity: (any NSObjectProtocol)?
 
     let speech: SpeechPacer
+    /// Answers the questions about every book, one discussion at a time.
+    let asker: any AskEngine
     /// Counts requests to open, so that only the latest is carried out.
     private var request = 0
     /// The latest of those, cancelled when another comes so that its download stops.
@@ -74,9 +89,11 @@ enum Panel {
     @ObservationIgnored private var wanted: (id: String?, url: URL)?
     private var shown = 0
 
-    init(directory: URL, engine: SpeechEngine) {
+    init(directory: URL, engine: SpeechEngine, asker: any AskEngine) {
         storage = Storage(directory: directory)
         speech = SpeechPacer(engine: engine, voiceID: "", speed: 1)
+        self.asker = asker
+        canAsk = asker.isAvailable
         readVoices()
     }
 
@@ -175,7 +192,10 @@ enum Panel {
 
     /// Puts a book on screen, paused.
     func present(_ book: Book, at start: Position) {
+        // Ends the old discussion, which must be done before another takes over the asker.
         leaveBook()
+        // Leaving has paused the old book, so this does not set it playing.
+        if panel == .ask { panel = nil }
         // A voice may have been installed or removed since the last look.
         refreshVoices()
         let settings = storage.settings
@@ -189,15 +209,22 @@ enum Panel {
         session.voiceOn = isAloud
         session.onPlaceShouldSave = { [storage] in storage.savePlace($0, bookID: book.id) }
         session.onAwakeChange = { [weak self] in self?.keepAwake($0) }
+        let discussion = Discussion(
+            book: book, start: session.position, engine: asker, scheduler: scheduler,
+            defaultScope: settings.askScope, agreed: settings.askAgreed)
+        session.onMove = { [discussion] in discussion.moved(to: $0) }
+        discussion.onAgree = { [storage] in storage.settings.askAgreed = true }
         shown += 1
-        current = OpenBook(id: shown, book: book, session: session, silent: silent)
+        current = OpenBook(
+            id: shown, book: book, session: session, silent: silent, discussion: discussion)
     }
 
-    /// Pauses the book on screen, if any, and saves its place.
+    /// Pauses the book on screen, if any, saves its place and ends what was asked about it.
     func leaveBook() {
         guard let current else { return }
         current.session.pause()
         storage.savePlace(current.session.position, bookID: current.book.id)
+        current.discussion.end()
     }
 
     func closeBook() {
@@ -285,7 +312,21 @@ enum Panel {
         panel = nil
     }
 
+    /// Whether `toggleAsk` would do anything.
+    var canToggleAsk: Bool {
+        guard let current, canAsk else { return false }
+        // Nothing to open it for on an image note.
+        return panel == .ask || current.discussion.hasText
+    }
+
+    /// Opens the panel for asking about the text, or closes it.
+    func toggleAsk() {
+        if canToggleAsk { toggle(.ask) }
+    }
+
+    /// Looks again at what may have been installed or removed: the voices, and the asker.
     func refreshVoices() {
+        canAsk = asker.isAvailable
         readVoices()
         applySettings()
     }
@@ -296,6 +337,10 @@ enum Panel {
         let settings = storage.settings
         current.silent.wpm = settings.wpm
         current.session.waitAfterParagraph = settings.waitAfterParagraph
+        // Only a change, or a passage picked for the next question would be put back.
+        if current.discussion.defaultScope != settings.askScope {
+            current.discussion.defaultScope = settings.askScope
+        }
         let speed = speedHeld ? nil : settings.listenSpeed
         let changed = speech.use(voiceID: voiceID, speed: speed)
         if current.session.voiceOn != isAloud {
