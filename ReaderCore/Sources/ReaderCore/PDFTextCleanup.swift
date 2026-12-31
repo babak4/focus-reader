@@ -32,13 +32,17 @@ private let maxHeadingLength = 120
 
 /// Drops running headers and page numbers, joins wrapped lines and finds the headings.
 func cleanPDFText(_ pages: [PDFPageLines]) -> PDFText {
+    // Printed contents lists go first, so that they are neither headings nor edges of a page.
+    let pages = pages.map { page in
+        PDFPageLines(pageIndex: page.pageIndex, lines: page.lines.filter { !isContentsEntry($0.text) })
+    }
     let median = medianFontSize(pages)
     let headingSize = median > 0 ? median * headingScale : .infinity
-    let pages = strippingFurniture(pages, headingSize: headingSize)
+    let body = strippingFurniture(pages, headingSize: headingSize)
 
     var builder = PDFParagraphs()
     var previousPage: Int?
-    for page in pages {
+    for page in body {
         let lengths = page.lines.map(\.text.count).filter { $0 > 0 }.sorted()
         guard !lengths.isEmpty else { continue }
         let typical = lengths[lengths.count / 2]
@@ -70,7 +74,7 @@ func cleanPDFText(_ pages: [PDFPageLines]) -> PDFText {
             broken = false
         }
     }
-    return builder.finish(pages: pages.map(\.pageIndex))
+    return builder.finish(pages: body.map(\.pageIndex))
 }
 
 /// The size of the middle character, so that many short lines of small print do not set it.
@@ -104,7 +108,34 @@ private func unnumbered(_ text: String) -> String {
     text.filter { !$0.isNumber && !$0.isWhitespace }
 }
 
-/// Removes page numbers, and first and last lines that come back on enough pages. A line at
+/// A line of a printed contents list: dot leaders, then a page number.
+private func isContentsEntry(_ text: String) -> Bool {
+    // Most lines have too few dots to be worth matching.
+    guard text.count(where: { $0 == "." }) >= 4,
+        let match = text.firstMatch(of: /(\.\s*){4,}([0-9]{1,4}|[IVXLCDMivxlcdm]+)$/)
+    else { return false }
+    return isNumeral(match.2)
+}
+
+/// How many pages may lack a running head between two that have it, and how many pages that near
+/// each other make one. Left and right pages often differ.
+private let headerGap = 2
+private let headerRun = 3
+
+/// The pages among `found`, which is in order, that belong to a run of nearby ones.
+private func clustered(_ found: [Int]) -> Set<Int> {
+    var result: Set<Int> = []
+    var run: [Int] = []
+    for page in found {
+        if let last = run.last, page - last > headerGap + 1 { run = [] }
+        run.append(page)
+        if run.count >= headerRun { result.formUnion(run) }
+    }
+    return result
+}
+
+/// Removes page numbers, and first and last lines that come back on enough pages: on much of the
+/// document, or, as a head naming the chapter does, on several pages close together. A line at
 /// heading size is never taken for a header: "Chapter 1" and "Chapter 2" differ only in number.
 private func strippingFurniture(_ pages: [PDFPageLines], headingSize: Double) -> [PDFPageLines] {
     var pages = pages
@@ -117,16 +148,20 @@ private func strippingFurniture(_ pages: [PDFPageLines], headingSize: Double) ->
             return key.isEmpty || lines[index].fontSize >= headingSize ? nil : (index, key)
         }
     }
-    var counts: [String: Int] = [:]
+    var seen: [String: [Int]] = [:]
     for page in pages {
         for key in Set(furniture(page.lines).map(\.key)) {
-            counts[key, default: 0] += 1
+            seen[key, default: []].append(page.pageIndex)
         }
     }
-    let repeated = Set(counts.filter { $0.value >= 3 && $0.value * 5 >= pages.count * 2 }.keys)
+    let repeated = seen.mapValues { found in
+        found.count >= 3 && found.count * 5 >= pages.count * 2 ? Set(found) : clustered(found)
+    }
     for index in pages.indices {
         let lines = pages[index].lines
-        let found = Set(furniture(lines).filter { repeated.contains($0.key) }.map(\.index))
+        let page = pages[index].pageIndex
+        let found = Set(
+            furniture(lines).filter { repeated[$0.key]?.contains(page) == true }.map(\.index))
         if found.isEmpty { continue }
         // A header may have hidden a page number behind it.
         pages[index].lines = strippingPageNumbers(

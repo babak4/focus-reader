@@ -104,11 +104,62 @@ struct PDFTextCleanupTests {
         #expect(texts([[line("Words here."), line(""), line(word)]]) == ["Words here."] + kept)
     }
 
-    @Test func aLineThatComesBackOnTooFewPagesIsKept() {
-        let pages = (0..<10).map { page in
-            [line(page < 3 ? "Seen thrice" : "Page text \(page)."), line("Body.")]
+    /// Pages of three lines of which only the first may repeat.
+    private func pages(_ count: Int, head: (Int) -> String?) -> [[PDFLine]] {
+        (0..<count).map { page in
+            let letter = String(UnicodeScalar(UInt8(ascii: "a") + UInt8(page)))
+            return [head(page).map { line($0) }, line("Text \(letter)."), line("End \(letter).")]
+                .compactMap { $0 }
         }
-        #expect(texts(pages).filter { $0.hasPrefix("Seen thrice") }.count == 3)
+    }
+
+    private func kept(_ head: String, on found: Set<Int>) -> Int {
+        texts(pages(20) { found.contains($0) ? head : nil }).count { $0.contains(head) }
+    }
+
+    @Test(arguments: [[0, 7, 14], [3, 4, 12, 13], [0, 4, 8]])
+    func aLineThatComesBackOnTooFewPagesFarApartIsKept(found: [Int]) {
+        #expect(kept("Seen here", on: Set(found)) == found.count)
+    }
+
+    @Test(arguments: [[5, 6, 7], [5, 7, 9], [2, 5, 8, 11]])
+    func aHeadOnSeveralNearbyPagesIsDropped(found: [Int]) {
+        #expect(kept("3. The Chapter", on: Set(found)) == 0)
+    }
+
+    @Test func onlyTheNearbyPagesOfAHeadLoseIt() {
+        #expect(kept("Seen here", on: [1, 2, 3, 15]) == 1)
+    }
+
+    @Test func aParagraphSplitByAChapterHeadIsJoined() {
+        // Heads on every other page of one chapter in a long document.
+        let lines = (0..<20).map { page in
+            let letter = String(UnicodeScalar(UInt8(ascii: "a") + UInt8(page)))
+            let head = [4, 6, 8].contains(page) ? [line("Chapter 3: Shells \(page)")] : []
+            return head + [line("\(letter) starts and"), line(""), line("\(letter) goes on to")]
+        }
+        let joined = texts(lines).joined(separator: "\n")
+        #expect(!joined.contains("Shells"))
+        #expect(joined.contains("d goes on to e starts and"))
+        #expect(joined.contains("f goes on to g starts and"))
+    }
+
+    @Test(arguments: [
+        "1.1 What is Bash? . . . . . . . 1", "Introduction........12", "Preface .... iv",
+        "A title . . . .7",
+    ])
+    func aPrintedContentsEntryIsDropped(entry: String) {
+        let result = clean([[line(full), line(entry, size: 20), line(full + ".")]])
+        #expect(result.paragraphs.map(\.text) == ["\(full) \(full)."])
+        #expect(result.headingSizes.isEmpty)
+    }
+
+    @Test(arguments: [
+        "Wait.... 12 people came", "and so on... 3", "He stopped . . . .", "See version 1.2.3.4",
+        "Trailing off.... did",
+    ])
+    func otherDotsAreKept(text: String) {
+        #expect(texts([text]) == [text])
     }
 
     @Test func headingsThatDifferOnlyInNumberAreNotRunningHeaders() {
