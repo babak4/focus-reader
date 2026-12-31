@@ -12,9 +12,11 @@ let package = Package(
         .package(url: "https://github.com/scinfu/SwiftSoup.git", from: "2.8.0"),
     ],
     targets: [
+        .target(name: "PDFKitShim"),
         .target(
             name: "ReaderCore",
             dependencies: [
+                "PDFKitShim",
                 .product(name: "ZIPFoundation", package: "ZIPFoundation"),
                 .product(name: "SwiftSoup", package: "SwiftSoup"),
             ]

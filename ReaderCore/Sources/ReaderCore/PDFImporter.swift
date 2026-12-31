@@ -3,10 +3,14 @@ import CoreText
 import CryptoKit
 import Foundation
 import PDFKit
+internal import PDFKitShim
 
-/// A precaution that has not cured it: now and then a test run crashes in `PDFPage.attributedString`,
-/// with this lock or without. The cause is not known.
+/// PDFKit builds a page's fonts in a way that is not safe from two threads at once: it then raises for
+/// a nil font. Reading one page at a time makes that rare, though not impossible.
 private let layout = NSLock()
+
+/// How often a page is asked for its fonts. A page that raised has read when asked again.
+private let attributedAttempts = 3
 
 /// The largest PDF that is read.
 let maxPDFSize = 200 * 1024 * 1024
@@ -36,11 +40,17 @@ func importPDF(
     var labels: [Int: Set<String>] = [:]
     collectLabels(outline, into: &labels)
 
+    var hasLoggedPlainPage = false
     let pages = try (0..<document.pageCount).map { index in
         try Task.checkCancellation()
         // PDFKit leaves much behind for each page.
         return autoreleasepool {
-            var lines = layout.withLock { document.page(at: index).map(readLines) ?? [] }
+            let read = layout.withLock { document.page(at: index).map { readLines($0) } }
+            if read?.isPlain == true && !hasLoggedPlainPage {
+                NSLog("PDFKit gave no fonts for page %d; such pages are read without them.", index + 1)
+                hasLoggedPlainPage = true
+            }
+            var lines = read?.lines ?? []
             if let wanted = labels[index] {
                 for line in lines.indices where reads(lines[line].text, asOneOf: wanted) {
                     lines[line].isHeadingCandidate = true
@@ -69,9 +79,24 @@ func hasPDFHeader(_ data: Data) -> Bool {
 
 // MARK: The lines of a page
 
-/// The page's text as printed lines, with an empty one wherever the layout shows a new paragraph.
-private func readLines(_ page: PDFPage) -> [PDFLine] {
-    let attributed = page.attributedString ?? NSAttributedString(string: page.string ?? "")
+/// The page's text with its fonts or, where PDFKit will not give them, without. `isPlain` says that
+/// there was text to read and it came without.
+func attributedText(
+    of page: PDFPage, reading read: (PDFPage) -> NSAttributedString? = { FRAttributedString($0) }
+) -> (text: NSAttributedString, isPlain: Bool) {
+    for _ in 0..<attributedAttempts {
+        if let text = read(page) { return (text, false) }
+    }
+    let plain = page.string ?? ""
+    return (NSAttributedString(string: plain), !plain.isEmpty)
+}
+
+/// The page's text as printed lines, with an empty one wherever the layout shows a new paragraph. A
+/// line without a font has size 0, so it is never taken for a heading by its size.
+func readLines(
+    _ page: PDFPage, reading read: (PDFPage) -> NSAttributedString? = { FRAttributedString($0) }
+) -> (lines: [PDFLine], isPlain: Bool) {
+    let (attributed, isPlain) = attributedText(of: page, reading: read)
     let string = attributed.string as NSString
     let transform = page.transform(for: .cropBox)
     var lines: [PDFLine] = []
@@ -107,7 +132,7 @@ private func readLines(_ page: PDFPage) -> [PDFLine] {
     for index in paragraphBreaks(lines, boxes).reversed() {
         lines.insert(PDFLine(), at: index)
     }
-    return lines
+    return (lines, isPlain)
 }
 
 /// Leaves out lines set at right angles to the rest of the page, such as the stamp down the margin

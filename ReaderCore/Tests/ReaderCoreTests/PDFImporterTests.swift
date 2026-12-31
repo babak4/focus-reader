@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import PDFKit
 import Testing
 
 @testable import ReaderCore
@@ -42,6 +43,39 @@ struct PDFImporterTests {
         let words = try texts(book(PDFFixture(pages: [lines]))).joined(separator: " ")
         #expect(words.contains("A turned table of results"))
         #expect(words.contains("and what it shows."))
+    }
+
+    private func page(of fixture: PDFFixture) throws -> PDFPage {
+        try #require(PDFDocument(data: fixture.data())?.page(at: 0))
+    }
+
+    @Test func aPageThatRaisesIsAskedAgain() throws {
+        let page = try page(of: PDFFixture(pages: [drawnLines(["Words."])]))
+        var asked = 0
+        let read = readLines(page) { page in
+            asked += 1
+            return asked < 3 ? nil : page.attributedString
+        }
+        #expect(asked == 3)
+        #expect(!read.isPlain)
+        #expect(read.lines.map(\.text) == ["Words."])
+        #expect(read.lines.allSatisfy { $0.fontSize > 0 })
+    }
+
+    @Test func aPageWhoseFontsCannotBeReadIsReadWithoutThem() throws {
+        let page = try page(of: PDFFixture(pages: [drawnLines([full, full + "."])]))
+        var asked = 0
+        let read = readLines(page) { _ in
+            asked += 1
+            return nil
+        }
+        #expect(asked == 3)
+        #expect(read.isPlain)
+        #expect(read.lines.map(\.text) == [full, full + "."])
+        #expect(read.lines.allSatisfy { $0.fontSize == 0 })
+        let text = cleanPDFText([PDFPageLines(pageIndex: 0, lines: read.lines)])
+        #expect(text.paragraphs.map(\.text) == ["\(full) \(full)."])
+        #expect(text.headingSizes.isEmpty)
     }
 
     @Test func theTitleIsTheDocumentsOrElseTheFileName() throws {

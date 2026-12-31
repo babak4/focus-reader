@@ -60,10 +60,12 @@ Not to be simplified away:
   only the very same words count, as does a label that is nearly all number at the first look.
 - A PDF heading is 1.25 times the body size, or 1.1 times and all bold or named like a section
   (`isSectionName`): PDFKit's stand-ins for embedded fonts, LaTeX's among them, are never bold.
+- PDFKit can raise (nil `NSFont`) from `page.attributedString` when pages are read on several threads, and
+  Swift cannot catch it. So it is called through `PDFKitShim` (Objective-C, with nothing but it and Apple
+  frames under the throw), asked up to 3 times, then the page is read from `page.string` without fonts.
+  Ask PDFKit for attributed strings only that way. `importPDF`'s lock makes the raise much rarer.
 - Lines at right angles to most of their page are dropped (arXiv stamps). PDFKit can join such a stamp to a
   line of the text, so `readLines` splits a far too tall line by place.
-- `make test` crashes now and then (about 1 run in 40) in `PDFPage.attributedString`, with a nil `NSFont`.
-  The cause is not known. The lock for each page in `importPDF` was a precaution and has not cured it.
 - `ArticleExtractor.mainContent` picks the article in a fixed order: within a `main` with enough text, its
   titled `article`, else one with most of its text, else all of it; without such a `main`, the titled
   `article`, a long enough one, a list of entries, then the best-scoring block.
