@@ -4,8 +4,8 @@ import CryptoKit
 import Foundation
 import PDFKit
 
-/// PDFKit can bring the app down when two threads set out pages at once, as when one document
-/// is opened while another is still loading.
+/// A precaution: one test run crashed inside PDFKit while tests set out pages on several threads,
+/// as two documents opened close together would. It was seen once and has not been reproduced.
 private let layout = NSLock()
 
 /// The largest PDF that is read.

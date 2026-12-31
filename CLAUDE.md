@@ -3,9 +3,8 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 Focus Reader is a Mac reader for EPUB books, PDFs and web pages. [README.md](README.md) covers requirements
-and use, and the [design spec](docs/superpowers/specs/2026-12-30-focus-reader-design.md), written before PDFs and web pages,
-what the app should
-do, and why.
+and use, and the [design spec](docs/superpowers/specs/2026-12-30-focus-reader-design.md), written before PDFs
+and web pages, what the app should do, and why.
 
 ## Commands
 
@@ -63,7 +62,8 @@ Not to be simplified away:
   (`isSectionName`): PDFKit's stand-ins for embedded fonts, LaTeX's among them, are never bold.
 - Lines at right angles to most of their page are dropped (arXiv stamps). PDFKit can join such a stamp to a
   line of the text, so `readLines` splits a far too tall line by place.
-- PDFKit can crash when two threads set out pages at once, so `importPDF` takes a lock for each page.
+- `importPDF` takes a lock for each page as a precaution: one test run crashed inside PDFKit while several
+  threads set out pages. It was seen once and has not been reproduced.
 - `ArticleExtractor.mainContent` picks the article in a fixed order: within a `main` with enough text, its
   titled `article`, else one with most of its text, else all of it; without such a `main`, the titled
   `article`, a long enough one, a list of entries, then the best-scoring block.

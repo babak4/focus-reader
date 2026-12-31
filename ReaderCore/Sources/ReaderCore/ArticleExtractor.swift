@@ -39,7 +39,7 @@ private func readArticle(
             try element.tagName("div")
         }
     }
-    try removePermalinks(document)
+    try removeHeadingLinks(document)
     // The title is often in what is about to be stripped.
     let heading = try document.select("h1").first()
     let title = try pageTitle(document).map { try withoutSuffix($0, after: heading) } ?? addressTitle(url)
@@ -159,8 +159,12 @@ private func withoutSuffix(_ title: String, after heading: Element?) throws -> S
     return name
 }
 
-/// Takes out the "¶" or "#" that some sites set in a heading as a link to it.
-private func removePermalinks(_ document: Document) throws {
+/// Takes out what sites set by their headings for their own use: the "¶" or "#" that links to
+/// one, and Wikipedia's "[edit]".
+private func removeHeadingLinks(_ document: Document) throws {
+    for link in try document.select(".mw-editsection") {
+        try link.remove()
+    }
     for link in try document.select("h1 a, h2 a, h3 a, h4 a, h5 a, h6 a")
     where ["¶", "#", "§"].contains(collapsed(try link.text())) {
         try link.remove()
@@ -429,9 +433,14 @@ private struct Tally {
     }
 }
 
+/// The fewest letters that are more than a sentence or two, and so worth reading without the
+/// lists of links beside them.
+private let minLettersBesideLinks = 200
+
 /// Takes out the menus, language lists, category boxes and the like that are set among the text:
-/// lists and blocks of several links with next to nothing else. Where that would leave only
-/// headings, as on a page of contents, they are what there is to read and stay.
+/// lists and blocks of several links with next to nothing else. A sentence made of links stays.
+/// Where little but headings would be left, as on a page of contents, the links are what there is
+/// to read and stay.
 private func removeLinkBlocks(in container: Element, holdsTitle: TitleTest) throws {
     var tallies: [ObjectIdentifier: Tally] = [:]
     /// Counted once from the bottom up, as asking each block for its text is slow on a deep page.
@@ -439,7 +448,8 @@ private func removeLinkBlocks(in container: Element, holdsTitle: TitleTest) thro
         var tally = Tally()
         if let text = node as? TextNode {
             tally.letters = text.getWholeText().count { $0.isLetter || $0.isNumber }
-        } else if let element = node as? Element {
+        } else if let element = node as? Element, !skippedTags.contains(element.tagName()) {
+            // What is not read out, such as a table, counts for nothing.
             for child in element.getChildNodes() { tally += count(child) }
             if element.tagName() == "a" {
                 tally.linked = tally.letters
@@ -457,7 +467,8 @@ private func removeLinkBlocks(in container: Element, holdsTitle: TitleTest) thro
     for block in try container.select("div, dl, ol, ul").array() where block !== container {
         let tally = tallies[ObjectIdentifier(block)] ?? Tally()
         guard tally.links >= 3, tally.linked > 0, (tally.letters - tally.linked) * 10 <= tally.letters,
-            !isInside(block, { found.contains(ObjectIdentifier($0)) }), try !holdsTitle(block)
+            !isInside(block, { found.contains(ObjectIdentifier($0)) }), try !holdsTitle(block),
+            try !isSentence(block)
         else { continue }
         blocks.append(block)
         found.insert(ObjectIdentifier(block))
@@ -467,8 +478,14 @@ private func removeLinkBlocks(in container: Element, holdsTitle: TitleTest) thro
     where !isInside(heading, { found.contains(ObjectIdentifier($0)) }) {
         left -= tallies[ObjectIdentifier(heading)]?.letters ?? 0
     }
-    guard left > 0 else { return }
+    guard left >= minLettersBesideLinks else { return }
     for block in blocks { try block.remove() }
+}
+
+/// Whether a block is running text rather than a list: it has no items and ends as a sentence.
+private func isSentence(_ block: Element) throws -> Bool {
+    guard let last = try collapsed(block.text()).last, ".!?".contains(last) else { return false }
+    return try block.select("dd, dt, li").isEmpty()
 }
 
 /// Scores blocks by the paragraphs in them: longer ones and those with more punctuation count

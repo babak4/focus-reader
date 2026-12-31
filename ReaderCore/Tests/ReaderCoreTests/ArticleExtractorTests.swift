@@ -269,6 +269,29 @@ struct ArticleExtractorTests {
         #expect(try extract(html).texts.count == 6)
     }
 
+    @Test func wikipediasEditLinksAreDropped() throws {
+        let edit = ##"<span class="mw-editsection">[<a href="#e">edit</a>]</span>"##
+        let html = page("<article><p>\(long)</p><div><h2>One</h2>\(edit)</div><p>Text.</p></article>")
+        #expect(try extract(html).texts == [long, "One", "Text."])
+    }
+
+    @Test(arguments: ["div", "p"])
+    func aSentenceMadeMostlyOfLinksStays(tag: String) throws {
+        let sentence =
+            #"<a href="/1">One thing</a>, <a href="/2">another thing</a> and "#
+            + #"<a href="/3">a third thing</a>."#
+        let html = page("<article><p>\(long)</p><\(tag)>\(sentence)</\(tag)></article>")
+        #expect(try extract(html).texts == [long, "One thing, another thing and a third thing."])
+    }
+
+    @Test(arguments: [
+        "", "<table><tr><td>\(long)</td></tr></table>", "<p>Choose a guide. Each one is short.</p>",
+    ])
+    func linksStayWhereLittleElseWouldBeRead(beside: String) throws {
+        let html = page("<main>\(beside)\(links(["Install", "Use", "Remove"]))</main>")
+        #expect(try extract(html).texts.suffix(3) == ["Install", "Use", "Remove"])
+    }
+
     @Test func aPageOfContentsKeepsItsLinks() throws {
         let html = page("<main><h1>A Page</h1><h2>Guides</h2>\(links(["Install", "Use", "Remove"]))</main>")
         #expect(try extract(html).texts == ["Guides", "Install", "Use", "Remove"])

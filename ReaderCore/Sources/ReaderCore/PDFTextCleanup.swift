@@ -182,6 +182,14 @@ private func unnumbered(_ text: String) -> String {
     text.filter { !$0.isNumber && !$0.isWhitespace }
 }
 
+/// How far a line's page number is ahead of the page's place in the file, which stays the same
+/// from page to page where it counts them. In "1 of 9" it is the first number, else the last.
+private func lead(of text: String, over page: Int) -> Int? {
+    let numbers = text.split { !$0.isNumber }.compactMap { Int($0) }
+    let number = text.contains(" of ") ? numbers.first : numbers.last
+    return number.map { $0 - page }
+}
+
 /// A line of a printed contents list: dot leaders, then a page number.
 private func isContentsEntry(_ text: String) -> Bool {
     // Most lines have too few dots to be worth matching.
@@ -218,12 +226,20 @@ private func strippingFurniture(_ pages: [PDFPageLines], headingSize: Double) ->
     for index in pages.indices {
         pages[index].lines = strippingPageNumbers(pages[index].lines)
     }
-    func furniture(_ lines: [PDFLine], exact: Bool) -> [(index: Int, key: String)] {
-        edges(lines).compactMap { index in
-            let key = unnumbered(lines[index].text)
-            if key.isEmpty || lines[index].fontSize >= headingSize { return nil }
-            // A label such as "[SP 800-28]" or "PL-2" is all in its number.
-            return (index, exact || key.count(where: \.isLetter) < 3 ? lines[index].text : key)
+    func furniture(_ page: PDFPageLines, exact: Bool) -> [(index: Int, key: String)] {
+        edges(page.lines).flatMap { index -> [(index: Int, key: String)] in
+            let text = page.lines[index].text
+            let key = unnumbered(text)
+            if key.isEmpty || page.lines[index].fontSize >= headingSize { return [] }
+            // A label such as "[SP 800-28]" or "PL-2" is all in its number, so it must be the very
+            // same, or else count the pages as "A-1" or "p. 1" at the foot of each does.
+            guard key.count(where: \.isLetter) < 3 else { return [(index, exact ? text : key)] }
+            var found = [(index, text)]
+            if let ahead = lead(of: text, over: page.pageIndex) {
+                // No line holds a newline, so this is none's own text.
+                found.append((index, "\(key)\n\(ahead)"))
+            }
+            return found
         }
     }
     for pass in 0..<maxFurnitureLines {
@@ -231,7 +247,7 @@ private func strippingFurniture(_ pages: [PDFPageLines], headingSize: Double) ->
         let exact = pass > 0
         var seen: [String: [Int]] = [:]
         for page in pages {
-            for key in Set(furniture(page.lines, exact: exact).map(\.key)) {
+            for key in Set(furniture(page, exact: exact).map(\.key)) {
                 seen[key, default: []].append(page.pageIndex)
             }
         }
@@ -243,15 +259,16 @@ private func strippingFurniture(_ pages: [PDFPageLines], headingSize: Double) ->
             let lines = pages[index].lines
             let page = pages[index].pageIndex
             // Where a page has the name twice, the one at its edge is the running head.
-            func isNamedHeading(_ key: String, at index: Int) -> Bool {
-                lines[index].isHeadingCandidate
+            func isNamedHeading(at index: Int) -> Bool {
+                let name = { (text: String) in exact ? text : unnumbered(text) }
+                return lines[index].isHeadingCandidate
                     && lines.count {
-                        $0.isHeadingCandidate && ($0.text == key || !exact && unnumbered($0.text) == key)
+                        $0.isHeadingCandidate && name($0.text) == name(lines[index].text)
                     } == 1
             }
             let found = Set(
-                furniture(lines, exact: exact).filter {
-                    repeated[$0.key]?.contains(page) == true && !isNamedHeading($0.key, at: $0.index)
+                furniture(pages[index], exact: exact).filter {
+                    repeated[$0.key]?.contains(page) == true && !isNamedHeading(at: $0.index)
                 }.map(\.index))
             if found.isEmpty { continue }
             removed = true

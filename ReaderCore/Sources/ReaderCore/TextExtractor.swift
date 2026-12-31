@@ -26,7 +26,7 @@ private let noteMarkerClasses = [
     "fnanchor", "footnote-ref", "footnote-reference", "footnoteref", "noteref",
 ]
 /// Elements whose contents are never shown.
-private let skippedTags: Set<String> = [
+let skippedTags: Set<String> = [
     "audio", "head", "script", "style", "table", "template", "title", "video",
 ]
 

@@ -126,6 +126,14 @@ struct PDFTextCleanupTests {
         #expect(texts(pages).joined(separator: " ").contains("[SP 800-33]"))
     }
 
+    @Test(arguments: ["# of 9", "A-#", "p. #", "Pg #", "[#]"])
+    func aShortNumberedFootThatCountsThePagesIsDropped(form: String) {
+        let pages = ["a", "b", "c", "d"].enumerated().map { page, letter in
+            [line("Body \(letter)."), line(form.replacing("#", with: "\(page + 1)"))]
+        }
+        #expect(texts(pages) == ["Body a.", "Body b.", "Body c.", "Body d."])
+    }
+
     private func bold(_ text: String, size: Double) -> PDFLine {
         PDFLine(text: text, fontSize: size, isBold: true)
     }
