@@ -111,9 +111,8 @@ func readLines(
         var box = selection?.bounds(for: page).applying(transform) ?? .null
         // A far taller box than the letters can be a margin stamp that PDFKit has run into a
         // line of the text, which its own lines by place tell apart.
-        if !box.isNull, box.height > line.fontSize * 3, let parts = selection?.selectionsByLine(),
-            parts.count > 1
-        {
+        let isTall = line.fontSize > 0 && !box.isNull && box.height > line.fontSize * 3
+        if isTall, let parts = selection?.selectionsByLine(), parts.count > 1 {
             for part in parts {
                 for number in 0..<part.numberOfTextRanges(on: page) {
                     line = makeLine(attributed, part.range(at: number, on: page))

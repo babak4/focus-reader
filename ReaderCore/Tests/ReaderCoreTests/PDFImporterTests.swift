@@ -1,3 +1,4 @@
+import CoreText
 import CryptoKit
 import Foundation
 import PDFKit
@@ -51,10 +52,13 @@ struct PDFImporterTests {
 
     @Test func aPageThatRaisesIsAskedAgain() throws {
         let page = try page(of: PDFFixture(pages: [drawnLines(["Words."])]))
+        // Made by hand: PDFKit's own could raise here, outside the lock.
+        let font = NSAttributedString.Key("NSFont")
+        let helvetica = CTFontCreateWithName("Helvetica" as CFString, 12, nil)
         var asked = 0
-        let read = readLines(page) { page in
+        let read = readLines(page) { _ in
             asked += 1
-            return asked < 3 ? nil : page.attributedString
+            return asked < 3 ? nil : NSAttributedString(string: "Words.", attributes: [font: helvetica])
         }
         #expect(asked == 3)
         #expect(!read.isPlain)
