@@ -92,6 +92,83 @@ struct PDFTextCleanupTests {
         #expect(texts(pages) == (1...4).map { "Body of page \($0)." })
     }
 
+    @Test func headsAndFeetOfSeveralLinesAreDropped() {
+        let pages = ["a", "b", "c", "d"].map { letter in
+            [
+                line("NIST SP 800-63B"), line("Digital Identity Guidelines"), line("Lifecycle Management"),
+                line("Body \(letter)."), line("This publication is free."), line("From the server."),
+            ]
+        }
+        #expect(texts(pages) == ["Body a.", "Body b.", "Body c.", "Body d."])
+    }
+
+    @Test func noMoreThanFourLinesAreTakenFromAnEdge() {
+        let pages = ["a", "b", "c", "d"].map { letter in
+            ["One", "Two", "Three", "Four", "Five"].map { line("Head \($0).") } + [line("Body \(letter).")]
+        }
+        #expect(texts(pages) == ["a", "b", "c", "d"].map { "Head Five. Body \($0)." })
+    }
+
+    @Test func aBodyLineUnderAHeadThatDiffersOnlyInItsNumbersStays() {
+        let pages = (1...4).map { number in
+            [
+                line("The Running Title"), line("Exercise \(number)."),
+                line("Its answer is below \(number * 7)."),
+            ]
+        }
+        #expect(texts(pages).joined(separator: " ").contains("Exercise 3."))
+    }
+
+    @Test func labelsThatDifferOnlyInTheirNumbersAreNotRunningFeet() {
+        let pages = (1...4).map { number in
+            [line("Text of page \(number) and more."), line("[SP 800-\(number * 11)]")]
+        }
+        #expect(texts(pages).joined(separator: " ").contains("[SP 800-33]"))
+    }
+
+    private func bold(_ text: String, size: Double) -> PDFLine {
+        PDFLine(text: text, fontSize: size, isBold: true)
+    }
+
+    @Test func aBoldLineALittleLargerThanTheTextIsAHeading() {
+        let body = [line(full), line(full + ".")]
+        let pages = [
+            [bold("Abstract", size: 11)] + body + [line(""), bold("1. Introduction", size: 12)] + body
+        ]
+        let headings = clean(pages).paragraphs.filter { $0.kind == .heading }
+        #expect(headings.map(\.text) == ["Abstract", "1. Introduction"])
+    }
+
+    @Test(arguments: ["1. Introduction", "3.1 Residual Learning", "B. Proofs", "Abstract"])
+    func aLineNamedLikeASectionAndALittleLargerIsAHeading(name: String) {
+        let body = [line(full), line(full + ".")]
+        let pages = [body + [line(""), line(name, size: 11), line("")] + body]
+        #expect(clean(pages).paragraphs.filter { $0.kind == .heading }.map(\.text) == [name])
+    }
+
+    @Test(arguments: ["A Study in Scarlet", "0 0 1 2 3", "Abstract ideas"])
+    func otherLinesALittleLargerAreNot(text: String) {
+        let body = [line(full), line(full + ".")]
+        let pages = [body + [line(""), line(text, size: 11), line("")] + body]
+        #expect(clean(pages).paragraphs.allSatisfy { $0.kind == .text })
+    }
+
+    @Test func boldTextAtBodySizeAndRunInsAreNotHeadings() {
+        let body = [line(full), line(full + ".")]
+        // A table's cell, then words that open a paragraph set a little large.
+        let pages = [
+            body + [line(""), bold("Total", size: 10), line("")] + body
+                + [line(""), bold("Definition of the term", size: 11), line("goes on here.", size: 11)]
+        ]
+        #expect(clean(pages).paragraphs.allSatisfy { $0.kind == .text })
+    }
+
+    @Test func aBoldParagraphIsNotAHeading() {
+        let lines = Array(repeating: bold(full, size: 11), count: 3)
+        let body = (0..<9).map { _ in line(full) }
+        #expect(clean([lines + [line("")] + body]).paragraphs.allSatisfy { $0.kind == .text })
+    }
+
     @Test(arguments: ["7", "xiv", "IV", "Page 3 of 9", "12 / 40", "— 12 —", "-2-"])
     func aPageNumberOnItsOwnIsDropped(number: String) {
         #expect(texts([[line("Words here."), line(number)]]) == ["Words here."])

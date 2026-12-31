@@ -27,6 +27,23 @@ struct PDFImporterTests {
             + drawnLines(["The text of \(heading) is here."], from: 140)
     }
 
+    @Test func aStampDownTheMarginIsLeftOut() throws {
+        let stamp = DrawnLine("arXiv:1512.03385v1", x: 30, y: 500, size: 20, isSideways: true)
+        let book = try book(PDFFixture(pages: [drawnLines([full, full + "."]) + [stamp]]))
+        #expect(texts(book) == ["\(full) \(full)."])
+    }
+
+    @Test func aPageSetSidewaysIsStillRead() throws {
+        let lines = [
+            DrawnLine("A turned table of results", x: 100, y: 700, isSideways: true),
+            DrawnLine("and what it shows.", x: 114, y: 700, isSideways: true),
+            DrawnLine("12", y: 760),
+        ]
+        let words = try texts(book(PDFFixture(pages: [lines]))).joined(separator: " ")
+        #expect(words.contains("A turned table of results"))
+        #expect(words.contains("and what it shows."))
+    }
+
     @Test func theTitleIsTheDocumentsOrElseTheFileName() throws {
         let fixture = PDFFixture(pages: [drawnLines(["Words."])])
         let data = fixture.data()

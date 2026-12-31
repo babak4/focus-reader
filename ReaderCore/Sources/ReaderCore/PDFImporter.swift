@@ -4,6 +4,10 @@ import CryptoKit
 import Foundation
 import PDFKit
 
+/// PDFKit can bring the app down when two threads set out pages at once, as when one document
+/// is opened while another is still loading.
+private let layout = NSLock()
+
 /// The largest PDF that is read.
 let maxPDFSize = 200 * 1024 * 1024
 /// How many outline entries are read, so that a looping outline comes to an end.
@@ -32,12 +36,13 @@ func importPDF(
     var labels: [Int: Set<String>] = [:]
     collectLabels(outline, into: &labels)
 
-    let pages = (0..<document.pageCount).map { index in
+    let pages = try (0..<document.pageCount).map { index in
+        try Task.checkCancellation()
         // PDFKit leaves much behind for each page.
-        autoreleasepool {
-            var lines = document.page(at: index).map(readLines) ?? []
+        return autoreleasepool {
+            var lines = layout.withLock { document.page(at: index).map(readLines) ?? [] }
             if let wanted = labels[index] {
-                for line in lines.indices where wanted.contains(headingKey(lines[line].text)) {
+                for line in lines.indices where reads(lines[line].text, asOneOf: wanted) {
                     lines[line].isHeadingCandidate = true
                 }
             }
@@ -74,16 +79,49 @@ private func readLines(_ page: PDFPage) -> [PDFLine] {
     string.enumerateSubstrings(
         in: NSRange(location: 0, length: string.length), options: [.byLines, .substringNotRequired]
     ) { _, range, _, _ in
-        let line = makeLine(attributed, range)
+        var line = makeLine(attributed, range)
         if line.text.isEmpty { return }
-        lines.append(line)
         // `characterBounds(at:)` does not count newlines, so its indexes are not the string's.
-        boxes.append(page.selection(for: range)?.bounds(for: page).applying(transform) ?? .null)
+        let selection = page.selection(for: range)
+        var box = selection?.bounds(for: page).applying(transform) ?? .null
+        // A far taller box than the letters can be a margin stamp that PDFKit has run into a
+        // line of the text, which its own lines by place tell apart.
+        if !box.isNull, box.height > line.fontSize * 3, let parts = selection?.selectionsByLine(),
+            parts.count > 1
+        {
+            for part in parts {
+                for number in 0..<part.numberOfTextRanges(on: page) {
+                    line = makeLine(attributed, part.range(at: number, on: page))
+                    box = part.bounds(for: page).applying(transform)
+                    if line.text.isEmpty { continue }
+                    lines.append(line)
+                    boxes.append(box)
+                }
+            }
+            return
+        }
+        lines.append(line)
+        boxes.append(box)
     }
+    removeSidewaysLines(&lines, &boxes)
     for index in paragraphBreaks(lines, boxes).reversed() {
         lines.insert(PDFLine(), at: index)
     }
     return lines
+}
+
+/// Leaves out lines set at right angles to the rest of the page, such as the stamp down the margin
+/// of an arXiv paper. Where they are most of the page, it is the page that is turned.
+private func removeSidewaysLines(_ lines: inout [PDFLine], _ boxes: inout [CGRect]) {
+    let sideways = lines.indices.filter {
+        lines[$0].text.count >= 4 && !boxes[$0].isNull && boxes[$0].height > boxes[$0].width * 3
+    }
+    let turned = sideways.reduce(0) { $0 + lines[$1].text.count }
+    guard turned * 2 < lines.reduce(0, { $0 + $1.text.count }) else { return }
+    for index in sideways.reversed() {
+        lines.remove(at: index)
+        boxes.remove(at: index)
+    }
 }
 
 /// Spells out the joined letters such as "ﬁ" that a font sets, which a voice may not read.
@@ -111,7 +149,7 @@ private func makeLine(_ source: NSAttributedString, _ range: NSRange) -> PDFLine
             size = Double(CTFontGetSize(font))
             traits = CTFontGetSymbolicTraits(font)
         }
-        for scalar in unligated(source.attributedSubstring(from: run).string).unicodeScalars {
+        for scalar in unligated((source.string as NSString).substring(with: run)).unicodeScalars {
             if scalar.properties.isWhitespace || scalar.properties.generalCategory == .control {
                 pendingSpace = true
                 continue
@@ -142,7 +180,7 @@ private func makeLine(_ source: NSAttributedString, _ range: NSRange) -> PDFLine
     }
     line.fontSize = sizes.max { ($0.value, $0.key) < ($1.value, $1.key) }?.key ?? 0
     let letters = sizes.values.reduce(0, +)
-    line.isBold = bold * 2 > letters
+    line.isBold = bold > 0 && bold == letters
     line.isItalic = italic * 2 > letters
     return line
 }
@@ -228,6 +266,13 @@ private func headingKey(_ text: String) -> String {
     return rest.lowercased().filter { $0.isLetter || $0.isNumber }
 }
 
+/// Whether `headingKey` of `text` is among `keys`. A key is the end of the text's letters and
+/// digits, which is quick to tell, where working out the key of every line is not.
+private func reads(_ text: String, asOneOf keys: Set<String>) -> Bool {
+    let plain = text.lowercased().filter { $0.isLetter || $0.isNumber }
+    return keys.contains(where: plain.hasSuffix) && keys.contains(headingKey(text))
+}
+
 /// Places each entry at the paragraph on its page that reads like its label, else at the first
 /// that starts there or later. An entry that leads nowhere takes its first child's place.
 private func marks(_ items: [OutlineItem], in text: PDFText, taken: inout Set<Int>) -> [Mark] {
@@ -237,7 +282,7 @@ private func marks(_ items: [OutlineItem], in text: PDFText, taken: inout Set<In
             let end = text.pageToParagraph[page + 1] ?? text.paragraphs.count
             let key = headingKey(item.title)
             let match = (first..<max(first, end)).first {
-                !taken.contains($0) && headingKey(text.paragraphs[$0].text) == key
+                !taken.contains($0) && reads(text.paragraphs[$0].text, asOneOf: [key])
             }
             if let match, !key.isEmpty {
                 taken.insert(match)

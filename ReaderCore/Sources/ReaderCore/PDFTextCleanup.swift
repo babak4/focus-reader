@@ -5,6 +5,8 @@ import Foundation
 struct PDFLine {
     var text = ""
     var fontSize = 0.0
+    /// Every letter of it, where `isItalic` needs most, as only a line bold all through can be a
+    /// heading by being so.
     var isBold = false
     var isItalic = false
     /// Set for a line the document's outline names, which is a heading whatever its size.
@@ -29,6 +31,11 @@ struct PDFText {
 /// A line this much larger than the body text is a heading, if it is short.
 private let headingScale = 1.25
 private let maxHeadingLength = 120
+/// A line that is all bold, or named like a section, needs to be only this much larger, as the
+/// headings of papers are.
+private let minorHeadingScale = 1.1
+/// How many lines of running head, or of foot, a page can have.
+private let maxFurnitureLines = 4
 
 /// Drops running headers and page numbers, joins wrapped lines and finds the headings.
 func cleanPDFText(_ pages: [PDFPageLines]) -> PDFText {
@@ -39,7 +46,9 @@ func cleanPDFText(_ pages: [PDFPageLines]) -> PDFText {
     let median = medianFontSize(pages)
     let headingSize = median > 0 ? median * headingScale : .infinity
     let body = strippingFurniture(pages, headingSize: headingSize)
-    let headings = headingLines(body, headingSize: headingSize)
+    // The margin allows for a size that is a hair under what it stands for.
+    let minorSize = median > 0 ? median * minorHeadingScale - 0.01 : .infinity
+    let headings = headingLines(body, headingSize: headingSize, minorSize: minorSize)
 
     var builder = PDFParagraphs()
     var previousPage: Int?
@@ -90,9 +99,26 @@ private func medianFontSize(_ pages: [PDFPageLines]) -> Double {
 
 // MARK: Headings
 
+/// Whether a line reads as the numbered or customary heading of a paper's section.
+private func isSectionName(_ text: String) -> Bool {
+    text.prefixMatch(of: /([0-9]{1,2}\.?|[A-Z]\.)([0-9]{1,2}\.?)*\s+\p{Lu}/) != nil
+        || ["abstract", "acknowledgments", "acknowledgements", "references"].contains(text.lowercased())
+}
+
+/// Whether a line a little large is a heading by being bold or named like one, and stands by
+/// itself rather than opening running text of its own size. PDFKit gives a stand-in for many an
+/// embedded font, such as those of LaTeX, and the stand-in is never bold.
+private func isMinorHeading(_ lines: [PDFLine], at index: Int, minorSize: Double) -> Bool {
+    let line = lines[index]
+    guard line.fontSize >= minorSize, line.isBold || isSectionName(line.text) else { return false }
+    guard index + 1 < lines.count else { return true }
+    let next = lines[index + 1]
+    return next.text.isEmpty || next.isBold || abs(next.fontSize - line.fontSize) >= 0.5
+}
+
 /// Which lines are headings, by page and line. Large lines that run on are measured together, as
 /// they are one piece of text, so that a lead or a pull quote in large type is not a heading.
-private func headingLines(_ pages: [PDFPageLines], headingSize: Double) -> [[Bool]] {
+private func headingLines(_ pages: [PDFPageLines], headingSize: Double, minorSize: Double) -> [[Bool]] {
     var result = pages.map { [Bool](repeating: false, count: $0.lines.count) }
     var run: [(page: Int, line: Int)] = []
     var length = 0
@@ -113,7 +139,10 @@ private func headingLines(_ pages: [PDFPageLines], headingSize: Double) -> [[Boo
                 broken = true
                 continue
             }
-            let isLarge = !line.isHeadingCandidate && line.fontSize >= headingSize
+            let isLarge =
+                !line.isHeadingCandidate
+                && (line.fontSize >= headingSize
+                    || isMinorHeading(page.lines, at: index, minorSize: minorSize))
             let joins =
                 isLarge && abs(line.fontSize - last.fontSize) < 0.5
                 && (atTop
@@ -180,7 +209,8 @@ private func clustered(_ found: [Int]) -> Set<Int> {
 }
 
 /// Removes page numbers, and first and last lines that come back on enough pages: on much of the
-/// document, or, as a head naming the chapter does, on several pages close together. A line at
+/// document, or, as a head naming the chapter does, on several pages close together. It looks
+/// again at the lines this uncovers, as a head or foot can be several lines. A line at
 /// heading size is never taken for a header: "Chapter 1" and "Chapter 2" differ only in number.
 /// Nor is a heading that the outline names, on the page it leads to, though its repeats are.
 private func strippingFurniture(_ pages: [PDFPageLines], headingSize: Double) -> [PDFPageLines] {
@@ -188,55 +218,76 @@ private func strippingFurniture(_ pages: [PDFPageLines], headingSize: Double) ->
     for index in pages.indices {
         pages[index].lines = strippingPageNumbers(pages[index].lines)
     }
-    func furniture(_ lines: [PDFLine]) -> [(index: Int, key: String)] {
+    func furniture(_ lines: [PDFLine], exact: Bool) -> [(index: Int, key: String)] {
         edges(lines).compactMap { index in
             let key = unnumbered(lines[index].text)
-            return key.isEmpty || lines[index].fontSize >= headingSize ? nil : (index, key)
+            if key.isEmpty || lines[index].fontSize >= headingSize { return nil }
+            // A label such as "[SP 800-28]" or "PL-2" is all in its number.
+            return (index, exact || key.count(where: \.isLetter) < 3 ? lines[index].text : key)
         }
     }
-    var seen: [String: [Int]] = [:]
-    for page in pages {
-        for key in Set(furniture(page.lines).map(\.key)) {
-            seen[key, default: []].append(page.pageIndex)
+    for pass in 0..<maxFurnitureLines {
+        // Further in, only the very same words count: body text often differs just in its numbers.
+        let exact = pass > 0
+        var seen: [String: [Int]] = [:]
+        for page in pages {
+            for key in Set(furniture(page.lines, exact: exact).map(\.key)) {
+                seen[key, default: []].append(page.pageIndex)
+            }
         }
-    }
-    let repeated = seen.mapValues { found in
-        found.count >= 3 && found.count * 5 >= pages.count * 2 ? Set(found) : clustered(found)
-    }
-    for index in pages.indices {
-        let lines = pages[index].lines
-        let page = pages[index].pageIndex
-        // Where a page has the name twice, the one at its edge is the running head.
-        func isNamedHeading(_ key: String, at index: Int) -> Bool {
-            lines[index].isHeadingCandidate
-                && lines.count { $0.isHeadingCandidate && unnumbered($0.text) == key } == 1
+        let repeated = seen.mapValues { found in
+            found.count >= 3 && found.count * 5 >= pages.count * 2 ? Set(found) : clustered(found)
         }
-        let found = Set(
-            furniture(lines).filter {
-                repeated[$0.key]?.contains(page) == true && !isNamedHeading($0.key, at: $0.index)
-            }.map(\.index))
-        if found.isEmpty { continue }
-        // A header may have hidden a page number behind it.
-        pages[index].lines = strippingPageNumbers(
-            lines.indices.filter { !found.contains($0) }.map { lines[$0] })
+        var removed = false
+        for index in pages.indices {
+            let lines = pages[index].lines
+            let page = pages[index].pageIndex
+            // Where a page has the name twice, the one at its edge is the running head.
+            func isNamedHeading(_ key: String, at index: Int) -> Bool {
+                lines[index].isHeadingCandidate
+                    && lines.count {
+                        $0.isHeadingCandidate && ($0.text == key || !exact && unnumbered($0.text) == key)
+                    } == 1
+            }
+            let found = Set(
+                furniture(lines, exact: exact).filter {
+                    repeated[$0.key]?.contains(page) == true && !isNamedHeading($0.key, at: $0.index)
+                }.map(\.index))
+            if found.isEmpty { continue }
+            removed = true
+            // A header may have hidden a page number behind it.
+            pages[index].lines = strippingPageNumbers(
+                lines.indices.filter { !found.contains($0) }.map { lines[$0] })
+        }
+        if !removed { break }
     }
     return pages
 }
 
 /// Whether a line is nothing but a page number: "12", "xiv", "Page 3 of 9", "12 / 40", "- 12 -".
 private func isPageNumber(_ text: String) -> Bool {
-    if let match = text.wholeMatch(of: /[-–—]\s*([0-9]{1,4}|[A-Za-z]+)\s*[-–—]/) {
+    // A regex is costly to set up, so each is tried only on a line that begins as it would have to.
+    guard let first = text.first, text.utf8.count <= 40 else { return false }
+    if "-–—".contains(first),
+        let match = text.wholeMatch(of: /[-–—]\s*([0-9]{1,4}|[A-Za-z]+)\s*[-–—]/)
+    {
         return isNumeral(match.1)
     }
-    if text.wholeMatch(of: /(?i:page)\s+[0-9]{1,4}(\s+(of|\/)\s+[0-9]{1,4})?/) != nil { return true }
-    if text.wholeMatch(of: /[0-9]{1,4}\s*\/\s*[0-9]{1,4}/) != nil { return true }
+    if "pP".contains(first),
+        text.wholeMatch(of: /(?i:page)\s+[0-9]{1,4}(\s+(of|\/)\s+[0-9]{1,4})?/) != nil
+    {
+        return true
+    }
+    if first.isNumber, text.wholeMatch(of: /[0-9]{1,4}(\s*\/\s*[0-9]{1,4})?/) != nil { return true }
     return isNumeral(text[...])
 }
 
 /// An Arabic number, or a well-formed Roman one in a single case.
 private func isNumeral(_ text: Substring) -> Bool {
-    if text.wholeMatch(of: /[0-9]{1,4}/) != nil { return true }
-    guard !text.isEmpty, text == text.lowercased() || text == text.uppercased() else { return false }
+    if (1...4).contains(text.utf8.count), text.utf8.allSatisfy({ (48...57).contains($0) }) { return true }
+    guard !text.isEmpty, text.allSatisfy({ "ivxlcdmIVXLCDM".contains($0) }),
+        text == text.lowercased() || text == text.uppercased()
+    else { return false }
     return text.lowercased().wholeMatch(
         of: /m{0,3}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})/) != nil
 }
@@ -259,7 +310,7 @@ private func startsWithBullet(_ text: String) -> Bool {
 /// Markers that running text can also begin a line with, so they need a finished line before.
 private func startsWithListMarker(_ text: String) -> Bool {
     // Most lines begin with a letter, and matching every one is slow.
-    guard let first = text.first, !first.isLetter else { return false }
+    guard let first = text.first, first.isNumber || "-–*(".contains(first) else { return false }
     return text.prefixMatch(of: /([-–*]|[0-9]{1,3}[.)]|\([0-9A-Za-z]{1,3}\))\s/) != nil
 }
 

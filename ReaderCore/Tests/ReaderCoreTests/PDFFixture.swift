@@ -11,11 +11,15 @@ struct DrawnLine {
     var y: Double
     var size = 12.0
     var font = "Times-Roman"
+    /// Read from the foot of the page to its head, starting at `x` and `y`.
+    var isSideways = false
 
     init(
-        _ text: String, x: Double = 72, y: Double, size: Double = 12, font: String = "Times-Roman"
+        _ text: String, x: Double = 72, y: Double, size: Double = 12, font: String = "Times-Roman",
+        isSideways: Bool = false
     ) {
         (self.text, self.x, self.y, self.size, self.font) = (text, x, y, size, font)
+        self.isSideways = isSideways
     }
 }
 
@@ -61,8 +65,12 @@ struct PDFFixture {
                 let string = NSAttributedString(
                     string: line.text,
                     attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
-                context.textPosition = CGPoint(x: line.x, y: 792 - line.y)
+                context.saveGState()
+                context.translateBy(x: line.x, y: 792 - line.y)
+                if line.isSideways { context.rotate(by: .pi / 2) }
+                context.textPosition = .zero
                 CTLineDraw(CTLineCreateWithAttributedString(string), context)
+                context.restoreGState()
             }
             context.endPDFPage()
         }
