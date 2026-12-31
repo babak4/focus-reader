@@ -39,10 +39,11 @@ func cleanPDFText(_ pages: [PDFPageLines]) -> PDFText {
     let median = medianFontSize(pages)
     let headingSize = median > 0 ? median * headingScale : .infinity
     let body = strippingFurniture(pages, headingSize: headingSize)
+    let headings = headingLines(body, headingSize: headingSize)
 
     var builder = PDFParagraphs()
     var previousPage: Int?
-    for page in body {
+    for (pageNumber, page) in body.enumerated() {
         let lengths = page.lines.map(\.text.count).filter { $0 > 0 }.sorted()
         guard !lengths.isEmpty else { continue }
         let typical = lengths[lengths.count / 2]
@@ -51,14 +52,12 @@ func cleanPDFText(_ pages: [PDFPageLines]) -> PDFText {
 
         var atTop = true
         var broken = false
-        for line in page.lines {
+        for (index, line) in page.lines.enumerated() {
             if line.text.isEmpty {
                 broken = true
                 continue
             }
-            let isHeading =
-                line.isHeadingCandidate
-                || line.fontSize >= headingSize && line.text.count <= maxHeadingLength
+            let isHeading = headings[pageNumber][index]
             let joins =
                 if atTop {
                     followsOn && !isHeading && builder.runsOn(into: line)
@@ -87,6 +86,52 @@ private func medianFontSize(_ pages: [PDFPageLines]) -> Double {
         if seen * 2 >= total { return line.fontSize }
     }
     return 0
+}
+
+// MARK: Headings
+
+/// Which lines are headings, by page and line. Large lines that run on are measured together, as
+/// they are one piece of text, so that a lead or a pull quote in large type is not a heading.
+private func headingLines(_ pages: [PDFPageLines], headingSize: Double) -> [[Bool]] {
+    var result = pages.map { [Bool](repeating: false, count: $0.lines.count) }
+    var run: [(page: Int, line: Int)] = []
+    var length = 0
+    var last = PDFLine()
+    func closeRun() {
+        if length <= maxHeadingLength {
+            for place in run { result[place.page][place.line] = true }
+        }
+        run = []
+        length = 0
+    }
+    for (number, page) in pages.enumerated() {
+        let followsOn = number > 0 && pages[number - 1].pageIndex == page.pageIndex - 1
+        var atTop = true
+        var broken = false
+        for (index, line) in page.lines.enumerated() {
+            if line.text.isEmpty {
+                broken = true
+                continue
+            }
+            let isLarge = !line.isHeadingCandidate && line.fontSize >= headingSize
+            let joins =
+                isLarge && abs(line.fontSize - last.fontSize) < 0.5
+                && (atTop
+                    ? followsOn && !endsSentence(last.text) && startsLowercase(line.text) : !broken)
+            if !joins { closeRun() }
+            if isLarge {
+                run.append((number, index))
+                length += line.text.count + (length > 0 ? 1 : 0)
+                last = line
+            } else {
+                result[number][index] = line.isHeadingCandidate
+            }
+            atTop = false
+            broken = false
+        }
+    }
+    closeRun()
+    return result
 }
 
 // MARK: Headers, footers and page numbers
@@ -137,6 +182,7 @@ private func clustered(_ found: [Int]) -> Set<Int> {
 /// Removes page numbers, and first and last lines that come back on enough pages: on much of the
 /// document, or, as a head naming the chapter does, on several pages close together. A line at
 /// heading size is never taken for a header: "Chapter 1" and "Chapter 2" differ only in number.
+/// Nor is a heading that the outline names, on the page it leads to, though its repeats are.
 private func strippingFurniture(_ pages: [PDFPageLines], headingSize: Double) -> [PDFPageLines] {
     var pages = pages
     for index in pages.indices {
@@ -160,8 +206,15 @@ private func strippingFurniture(_ pages: [PDFPageLines], headingSize: Double) ->
     for index in pages.indices {
         let lines = pages[index].lines
         let page = pages[index].pageIndex
+        // Where a page has the name twice, the one at its edge is the running head.
+        func isNamedHeading(_ key: String, at index: Int) -> Bool {
+            lines[index].isHeadingCandidate
+                && lines.count { $0.isHeadingCandidate && unnumbered($0.text) == key } == 1
+        }
         let found = Set(
-            furniture(lines).filter { repeated[$0.key]?.contains(page) == true }.map(\.index))
+            furniture(lines).filter {
+                repeated[$0.key]?.contains(page) == true && !isNamedHeading($0.key, at: $0.index)
+            }.map(\.index))
         if found.isEmpty { continue }
         // A header may have hidden a page number behind it.
         pages[index].lines = strippingPageNumbers(

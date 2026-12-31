@@ -188,6 +188,52 @@ struct PDFTextCleanupTests {
         #expect(clean([named]).paragraphs.map(\.kind) == [.heading, .heading, .text])
     }
 
+    /// Three lines of large type, more than a heading may hold between them.
+    private let lead = [
+        "a lead paragraph set in large type, which wraps",
+        "over several lines that are each short enough to",
+        "pass for a heading if they were judged one by one",
+    ]
+
+    /// Enough body text to set the usual size.
+    private var bodyText: [PDFLine] {
+        [line("")] + (0..<8).map { _ in line(full) }
+    }
+
+    @Test func aLongRunOfLargeLinesIsText() {
+        let result = clean([lead.map { line($0, size: 16) } + bodyText])
+        #expect(result.paragraphs[0].text == lead.joined(separator: " "))
+        #expect(result.paragraphs.allSatisfy { $0.kind == .text })
+        #expect(result.headingSizes.isEmpty)
+    }
+
+    @Test(arguments: [1, 2])
+    func aLongRunOfLargeLinesGoesOnOverThePageBreak(split: Int) {
+        let pages = [
+            bodyText + [line("")] + lead[..<split].map { line($0, size: 16) },
+            lead[split...].map { line($0, size: 16) },
+        ]
+        let result = clean(pages)
+        #expect(result.paragraphs.last?.text == lead.joined(separator: " "))
+        #expect(result.paragraphs.allSatisfy { $0.kind == .text })
+    }
+
+    @Test func aBodySizeHeadingFromTheOutlineIsNotStrippedAsAHead() {
+        let pages = ["one", "two", "six", "ten"].enumerated().map { page, word in
+            [line("The Shell", outline: page == 0), line("Body \(word).")]
+        }
+        #expect(texts(pages) == ["The Shell", "Body one.", "Body two.", "Body six.", "Body ten."])
+        #expect(clean(pages).paragraphs[0].kind == .heading)
+    }
+
+    @Test func aRunningHeadOnTheDestinationPageBesideItsHeadingIsStripped() {
+        let pages = ["one", "two", "six"].enumerated().map { page, word in
+            let heading = page == 0 ? [line("The Shell", outline: true)] : []
+            return [line("The Shell", outline: page == 0)] + heading + [line("Body \(word)."), line("End.")]
+        }
+        #expect(texts(pages).filter { $0 == "The Shell" }.count == 1)
+    }
+
     @Test func aParagraphGoesOnOverThePageBreak() {
         let pages = [[line("it was cut in the mid-")], [line("dle of a word.")]]
         #expect(texts(pages) == ["it was cut in the middle of a word."])
