@@ -134,6 +134,41 @@ private func says(_ text: String) -> String {
         #expect(!rig.engine.hasConversation)
     }
 
+    @Test func aFailedWriteLosesNothingThatWasPrinted() async throws {
+        let signedOut = #"{"type":"result","is_error":true,"api_error":"no_credential"}"#
+        // It says why only as it is stopped, which is after the write has failed.
+        let rig = try Rig("trap 'echo '\\''\(signedOut)'\\''; exit' TERM; exec 0<&-; sleep 5 & wait")
+        rig.engine.ask(String(repeating: "a", count: 200_000), id: 1)
+        try await rig.wait(forEvents: 1)
+        #expect(rig.events.map(\.event) == [.failed(.signedOut)])
+    }
+
+    @Test func anExitIsToldWhileSomethingItStartedHoldsThePipe() async throws {
+        let rig = try Rig("read line; sleep 5 & exit 1")
+        rig.engine.ask("Why?", id: 1)
+        try await rig.wait(for: 2) { !rig.events.isEmpty }
+        #expect(rig.events.map(\.event) == [.failed(.ended)])
+    }
+
+    @Test func anExitIsToldWhileSomethingItStartedKeepsPrinting() async throws {
+        // For 10 seconds, or until the pipe is closed.
+        let chatter = "i=0; while [ $i -lt 500 ] && echo x; do i=$((i + 1)); sleep 0.02; done"
+        let rig = try Rig("read line; (\(chatter)) & exit 1")
+        rig.engine.ask("Why?", id: 1)
+        try await rig.wait(for: 3) { !rig.events.isEmpty }
+        #expect(rig.events.map(\.event) == [.failed(.ended)])
+    }
+
+    @Test func endingKillsAProcessThatWillNotStop() async throws {
+        let rig = try Rig("trap '' TERM; \(says("$$")); while :; do sleep 0.1; done")
+        rig.engine.ask("Why?", id: 1)
+        try await rig.wait(forEvents: 1)
+        let pid = try #require(rig.texts.first.flatMap { pid_t($0.text) })
+        defer { kill(pid, SIGKILL) }
+        rig.engine.end()
+        try await rig.wait(for: 4) { kill(pid, 0) != 0 }
+    }
+
     @Test func aProgramThatIsGoneIsAFailure() throws {
         let rig = try Rig(answered)
         try FileManager.default.removeItem(at: rig.command)

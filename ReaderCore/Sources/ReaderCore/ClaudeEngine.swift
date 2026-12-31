@@ -47,12 +47,13 @@ import Foundation
             return
         }
         awaited = id
-        let (input, run) = (conversation.input, conversation.run)
-        conversation.writer.async { [weak self] in
+        let (input, process) = (conversation.input, conversation.process)
+        conversation.writer.async {
             do {
                 try input.write(contentsOf: line)
             } catch {
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.lose(run) } }
+                // The reader reports the end, after what was printed: why it stopped reading, say.
+                Self.stop(process)
             }
         }
     }
@@ -62,11 +63,19 @@ import Foundation
         guard let ended = conversation else { return }
         conversation = nil
         awaited = nil
-        ended.process.terminate()
+        Self.stop(ended.process)
         let input = ended.input
         // After any write under way, which the process's exit cuts short.
         ended.writer.async { try? input.close() }
         try? FileManager.default.removeItem(at: ended.folder)
+    }
+
+    /// Asks the process to stop, and kills it if it has not two seconds later.
+    private nonisolated static func stop(_ process: Process) {
+        process.terminate()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
     }
 
     /// Starts a process in an empty folder of its own, or gives nil if none can be started.
@@ -116,18 +125,28 @@ import Foundation
         Thread.detachNewThread { [weak self] in
             var watched = pollfd(fd: output.fileDescriptor, events: Int16(POLLIN), revents: 0)
             var bytes = [UInt8](repeating: 0, count: 65_536)
+            /// When to give up on the pipe, once the process has exited.
+            var deadline: ContinuousClock.Instant?
             while true {
                 // Looked at before the pipe, so that nothing printed before the exit is missed.
                 let running = process.isRunning
+                // Something it started may still hold the pipe open, and even print into it.
+                if !running {
+                    let now = ContinuousClock.now
+                    if let deadline, now > deadline { break }
+                    deadline = deadline ?? now + .milliseconds(500)
+                }
                 let ready = poll(&watched, 1, 100)
                 if ready > 0 {
                     let count = read(watched.fd, &bytes, bytes.count)
+                    if count < 0 && errno == EINTR { continue }
                     guard count > 0 else { break }
                     let data = Data(bytes[..<count])
                     // The main queue keeps the order, as separate tasks might not.
                     DispatchQueue.main.async { MainActor.assumeIsolated { self?.take(data, run) } }
-                } else if !running {
-                    // Something it started may still hold the pipe open.
+                } else if ready < 0 && errno != EINTR {
+                    break
+                } else if ready == 0 && !running {
                     break
                 }
             }
@@ -149,7 +168,7 @@ import Foundation
         }
     }
 
-    /// The process has gone, or can no longer be talked to: a failure only if an answer is awaited.
+    /// The process has gone: a failure only if an answer is awaited.
     private func lose(_ run: Int) {
         guard conversation?.run == run else { return }
         let id = awaited
