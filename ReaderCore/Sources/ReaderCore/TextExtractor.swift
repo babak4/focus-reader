@@ -34,15 +34,24 @@ private let skippedTags: Set<String> = [
 /// it is in, or of the next one if it is between paragraphs. That index equals
 /// `paragraphs.count` when nothing follows.
 func extractParagraphs(html: String) throws -> (paragraphs: [Paragraph], anchors: [String: Int]) {
-    let document = try SwiftSoup.parse(html)
+    let result = try extractParagraphs(from: SwiftSoup.parse(html))
+    return (result.paragraphs, result.anchors)
+}
+
+/// The same for one element and what is in it. Also returns the level, 1 to 6, of each heading,
+/// by its index in `paragraphs`, for the depth of a contents list.
+func extractParagraphs(from element: Element) throws -> (
+    paragraphs: [Paragraph], anchors: [String: Int], headingLevels: [Int: Int]
+) {
     var builder = ParagraphBuilder()
-    try builder.walk(document)
+    try builder.walk(element)
     return builder.finish()
 }
 
 private struct ParagraphBuilder {
     private var paragraphs: [Paragraph] = []
     private var anchors: [String: Int] = [:]
+    private var headingLevels: [Int: Int] = [:]
     /// Ids seen since the last text or image, waiting to learn which paragraph follows.
     private var pendingAnchors: [String] = []
 
@@ -55,8 +64,9 @@ private struct ParagraphBuilder {
     private var lineBreaks = 0  // in a row
     private var images = 0  // met after some text, so noted once it ends
 
+    /// The levels of the enclosing headings, the innermost last.
+    private var headings: [Int] = []
     // How many enclosing elements of each sort.
-    private var headingDepth = 0
     private var italicDepth = 0
     private var boldDepth = 0
 
@@ -101,10 +111,10 @@ private struct ParagraphBuilder {
         case "span" where isSpacer(element):
             pendingGap = true
         default:
-            let heading = headingTags.contains(tag) ? 1 : 0
+            let heading = headingTags.contains(tag) ? Int(tag.dropFirst()) : nil
             let italic = italicTags.contains(tag) ? 1 : 0
             let bold = boldTags.contains(tag) ? 1 : 0
-            headingDepth += heading
+            if let heading { headings.append(heading) }
             italicDepth += italic
             boldDepth += bold
             for child in element.getChildNodes() {
@@ -112,7 +122,7 @@ private struct ParagraphBuilder {
             }
             // Flush while still counted as a heading.
             if isBlock { flush() }
-            headingDepth -= heading
+            if heading != nil { headings.removeLast() }
             italicDepth -= italic
             boldDepth -= bold
         }
@@ -127,10 +137,12 @@ private struct ParagraphBuilder {
             && !["id", "epub:type", "role"].contains(where: element.hasAttr)
     }
 
-    mutating func finish() -> (paragraphs: [Paragraph], anchors: [String: Int]) {
+    mutating func finish() -> (
+        paragraphs: [Paragraph], anchors: [String: Int], headingLevels: [Int: Int]
+    ) {
         flush()
         resolveAnchors()
-        return (paragraphs, anchors)
+        return (paragraphs, anchors, headingLevels)
     }
 
     /// Adds a run of source text, collapsing whitespace to single spaces.
@@ -201,9 +213,10 @@ private struct ParagraphBuilder {
     /// Ends the current paragraph, if it has anything in it.
     private mutating func flush() {
         if !text.isEmpty {
+            if let level = headings.last { headingLevels[paragraphs.count] = level }
             paragraphs.append(
                 Paragraph(
-                    kind: headingDepth > 0 ? .heading : .text, text: text, emphasis: emphasis))
+                    kind: headings.isEmpty ? .text : .heading, text: text, emphasis: emphasis))
         }
         for _ in 0..<images {
             appendImageNote()

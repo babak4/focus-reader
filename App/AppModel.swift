@@ -240,9 +240,16 @@ enum Panel {
     private func message(for error: Error) -> String {
         switch error as? ImportError {
         case .notAnEPUB: "This file isn't an EPUB book."
-        case .damaged: "This book is damaged and can't be opened."
-        case .copyProtected: "This book is copy-protected, so it can't be opened here."
-        case .noReadableText: "This book has no text to read. It may contain only pictures."
+        case .notAPDF: "This file isn't a PDF document."
+        case .unsupportedFormat: "This file type isn't supported. Open an EPUB, PDF, or web page."
+        case .damaged: "This document is damaged and can't be opened."
+        case .copyProtected: "This document is password-protected or DRM-locked, so it can't be opened here."
+        case .noReadableText:
+            "This document has no text to read. It may contain only images or require JavaScript."
+        case .invalidURL: "That doesn't look like a valid web address."
+        case .fetchFailed: "Couldn't load that web page. Check your connection and try again."
+        case .httpError(let code): "The web page couldn't be loaded (HTTP \(code))."
+        case .tooLarge: "This document is too large to open."
         case nil: "This file couldn't be read."
         }
     }

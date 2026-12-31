@@ -4,12 +4,22 @@ import Foundation
 import SwiftSoup
 import ZIPFoundation
 
-public enum ImportError: Error, Equatable {
-    case notAnEPUB, damaged, copyProtected, noReadableText
+/// Why a document could not be opened, whatever its format.
+public enum ImportError: Error, Equatable, Sendable {
+    case notAnEPUB
+    case notAPDF
+    case unsupportedFormat
+    case damaged
+    case copyProtected
+    case noReadableText
+    case invalidURL
+    case fetchFailed
+    case httpError(Int)
+    case tooLarge
 }
 
 /// The most that a book's files may unpack to, taken together.
-private let maxTotalSize = 200 * 1024 * 1024
+let maxTotalSize = 200 * 1024 * 1024
 
 /// Reads an EPUB 2 or 3 file, writing nothing to disk. The book's id is the file's SHA-256.
 /// Throws `ImportError`, or the system's own error if the file cannot be read.
@@ -20,9 +30,17 @@ public func importEPUB(at url: URL) throws -> Book {
 /// The same with another limit on all the text together, so that a test need not reach the real one.
 func importEPUB(at url: URL, maxTextSize: Int) throws -> Book {
     let data = try Data(contentsOf: url, options: .mappedIfSafe)
+    let name = url.deletingPathExtension().lastPathComponent
+    return try importEPUB(data: data, fileName: name, maxTextSize: maxTextSize)
+}
+
+/// The same from memory, for a book that is not in a file. `fileName` is the title of a book that
+/// names none, and `id` takes the place of the SHA-256.
+func importEPUB(
+    data: Data, fileName: String, id: String? = nil, maxTextSize: Int = maxTotalSize
+) throws -> Book {
     do {
-        let name = url.deletingPathExtension().lastPathComponent
-        return try readBook(data, fileName: name, maxTextSize: maxTextSize)
+        return try readBook(data, fileName: fileName, id: id, maxTextSize: maxTextSize)
     } catch let error as ImportError {
         throw error
     } catch {
@@ -31,7 +49,7 @@ func importEPUB(at url: URL, maxTextSize: Int) throws -> Book {
     }
 }
 
-private func readBook(_ data: Data, fileName: String, maxTextSize: Int) throws -> Book {
+private func readBook(_ data: Data, fileName: String, id: String?, maxTextSize: Int) throws -> Book {
     let files = try BookFiles(data, maxTextSize: maxTextSize)
     let package = try Package(files)
     try checkProtection(files, package)
@@ -50,7 +68,7 @@ private func readBook(_ data: Data, fileName: String, maxTextSize: Int) throws -
                 position: Position(chapter: index, paragraph: 0, word: 0))
         }
     }
-    let id = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    let id = id ?? SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     return Book(id: id, title: title, chapters: chapters, toc: toc)
 }
 
@@ -126,39 +144,6 @@ private final class BookFiles {
         allowance -= data.count
         return decodeText(data)
     }
-}
-
-/// Honours a byte order mark or a declared encoding, else tries UTF-8 and then Latin-1.
-private func decodeText(_ data: Data) -> String {
-    let marks: [([UInt8], String.Encoding)] = [
-        ([0xEF, 0xBB, 0xBF], .utf8),
-        ([0xFF, 0xFE], .utf16LittleEndian),
-        ([0xFE, 0xFF], .utf16BigEndian),
-    ]
-    for (mark, encoding) in marks where data.starts(with: mark) {
-        if let text = String(data: data.dropFirst(mark.count), encoding: encoding) { return text }
-    }
-    if let encoding = declaredEncoding(data), let text = String(data: data, encoding: encoding) {
-        return text
-    }
-    return String(data: data, encoding: .utf8)
-        ?? String(data: data, encoding: .isoLatin1)
-        ?? String(decoding: data, as: UTF8.self)
-}
-
-/// The encoding named by an XML declaration or an HTML `meta` element.
-private func declaredEncoding(_ data: Data) -> String.Encoding? {
-    guard let head = String(data: data.prefix(4096), encoding: .isoLatin1),
-        let match = head.firstMatch(
-            of: /<(?:\?xml\s[^>]*?encoding|meta\s[^>]*?charset)\s*=\s*["']?([A-Za-z0-9._:\-]+)/
-                .ignoresCase())
-    else { return nil }
-    let name = match.1.lowercased()
-    // A declaration that reads as ASCII cannot be in a wider encoding, whatever it says.
-    if name.hasPrefix("utf-16") || name.hasPrefix("utf-32") { return nil }
-    let encoding = CFStringConvertIANACharSetNameToEncoding(name as CFString)
-    if encoding == kCFStringEncodingInvalidId { return nil }
-    return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding))
 }
 
 // MARK: XML

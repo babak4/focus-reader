@@ -186,12 +186,13 @@ struct EPUBFixture {
 
 /// Runs `body` on a file holding `data`, then removes the file.
 func withTemporaryFile<Result>(
-    _ data: Data, name: String = UUID().uuidString, _ body: (URL) throws -> Result
+    _ data: Data, name: String = UUID().uuidString, extension ext: String = "epub",
+    _ body: (URL) throws -> Result
 ) throws -> Result {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
-    let url = folder.appending(path: "\(name).epub")
+    let url = folder.appending(path: "\(name).\(ext)")
     try data.write(to: url)
     return try body(url)
 }

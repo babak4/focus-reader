@@ -469,6 +469,31 @@ struct EPUBImporterTests {
         #expect(try book.importBook().chapters.count == 1)
     }
 
+    @Test func aBookInMemoryIsReadLikeAFile() throws {
+        var fixture = EPUBFixture(documents: oneChapter)
+        fixture.title = nil
+        let data = try fixture.data()
+        let book = try importEPUB(data: data, fileName: "Moby Dick")
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        #expect(book.id == digest)
+        #expect(book.title == "Moby Dick")
+    }
+
+    @Test func aBookInMemoryCanBeGivenItsIdentifier() throws {
+        let data = try EPUBFixture(documents: oneChapter).data()
+        let book = try importEPUB(data: data, fileName: "book", id: "from-the-web")
+        #expect(book.id == "from-the-web")
+    }
+
+    @Test func aBookInMemoryFailsLikeAFile() {
+        #expect(throws: ImportError.notAnEPUB) {
+            try importEPUB(data: Data("Just some text.".utf8), fileName: "book")
+        }
+        #expect(throws: ImportError.damaged) {
+            try importEPUB(data: Data("PK and then nothing".utf8), fileName: "book")
+        }
+    }
+
     // MARK: Files that cannot be opened
 
     private func importing(_ data: Data) throws -> Book {

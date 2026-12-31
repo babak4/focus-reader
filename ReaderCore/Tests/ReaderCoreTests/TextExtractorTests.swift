@@ -1,4 +1,5 @@
 import Foundation
+import SwiftSoup
 import Testing
 
 @testable import ReaderCore
@@ -197,6 +198,45 @@ struct TextExtractorTests {
     ])
     func bracketedProseAndOrdinaryLinksStay(html: String, text: String) throws {
         #expect(try texts(html) == [text])
+    }
+
+    // MARK: A chosen element
+
+    private func extracted(_ selector: String, of html: String) throws -> (
+        paragraphs: [Paragraph], anchors: [String: Int], headingLevels: [Int: Int]
+    ) {
+        let element = try #require(try SwiftSoup.parse(html).select(selector).first())
+        return try extractParagraphs(from: element)
+    }
+
+    @Test func onlyTheChosenElementIsRead() throws {
+        let result = try extracted(
+            "article",
+            of: "<p>Menu</p><article id='a'><p>One.</p><p id='b'>Two.</p></article><p>Foot</p>")
+        #expect(result.paragraphs.map(\.text) == ["One.", "Two."])
+        #expect(result.anchors == ["a": 0, "b": 1])
+    }
+
+    @Test(arguments: ["p", "h2", "li"])
+    func aChosenBlockIsOneParagraph(tag: String) throws {
+        let html = "<div>Before<\(tag == "li" ? "ul" : "div")><\(tag)>Chosen <em>one</em>.</\(tag)>"
+        let result = try extracted(tag, of: html)
+        #expect(result.paragraphs.map(\.text) == ["Chosen one."])
+        #expect(result.paragraphs.map(\.kind) == [tag == "h2" ? .heading : .text])
+        #expect(result.headingLevels == (tag == "h2" ? [0: 2] : [:]))
+    }
+
+    @Test func headingLevelsAreGivenByParagraph() throws {
+        let result = try extracted(
+            "body",
+            of: """
+                <h1>A<img src='x'></h1><p>Text.</p><h3>B<br><br>C</h3>
+                <h4><span>D</span><div><h6>E</h6></div>F</h4><h2></h2><h5><img src='y'></h5>
+                """)
+        #expect(
+            result.paragraphs.map(\.text)
+                == ["A", "image skipped", "Text.", "B", "C", "D", "E", "F", "image skipped"])
+        #expect(result.headingLevels == [0: 1, 3: 3, 4: 3, 5: 4, 6: 6, 7: 4])
     }
 
     // MARK: Footnote bodies
