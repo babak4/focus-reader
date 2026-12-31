@@ -164,15 +164,26 @@ private let noiseNames: Set<String> = [
 ]
 /// Names of a comment thread, which can well be longer than what it is about.
 private let commentNames: Set<String> = ["comment", "comments", "disqus"]
+/// Words that make a comment name in the same class a flag.
+private let flagWords: Set<String> = [
+    "closed", "disabled", "enabled", "has", "no", "open", "with", "without",
+]
 private let headingSelector = "h1, h2, h3, h4, h5, h6"
 private let mainSelector = "main, [role=main]"
 
 /// The words of an element's classes and id: `relatedPosts` and `post-share` hold "related" and
 /// "share", while "unrelated" and "shared" are words of their own.
 private func nameTokens(_ element: Element) throws -> Set<String> {
-    let names = try element.className() + " " + element.id()
-    let spaced = names.replacing(/([a-z0-9])([A-Z])/) { "\($0.1) \($0.2)" }
-    return Set(spaced.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
+    let names = try element.className().split(whereSeparator: \.isWhitespace).map(String.init)
+    return (names + [element.id()]).reduce(into: []) { tokens, name in
+        let spaced = name.replacing(/([a-z0-9])([A-Z])/) { "\($0.1) \($0.2)" }
+        let words = spaced.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        // "tag-social" says what a post is about, not what the element is.
+        if words.first == "tag" || words.first == "category" { return }
+        // "has-comments" says something of the page, not that this is the thread.
+        let isFlag = !flagWords.isDisjoint(with: words)
+        tokens.formUnion(isFlag ? words.filter { !commentNames.contains($0) } : words)
+    }
 }
 
 private func isInside(_ element: Element, _ test: (Element) throws -> Bool) rethrows -> Bool {
@@ -193,7 +204,7 @@ private func strip(_ body: Element, heading: Element?, holdsTitle: TitleTest) th
     // What holds the article stays, whatever it is called. An article among the comments or the
     // related links is not it.
     let articles = try body.select("article").array().filter { article in
-        try (!isNoiseNamed(article) || holdsTitle(article))
+        try !isNoiseNamed(article)
             && !isInside(article) { outer in
                 try outer !== body && outer.tagName() != "html"
                     && (["aside", "footer", "nav"].contains(outer.tagName())
@@ -270,34 +281,32 @@ private func longest(_ elements: [Element]) throws -> (element: Element, length:
     try elements.map { (element: $0, length: try proseLength($0)) }.max { $0.length < $1.length }
 }
 
-/// The `article` or `main` that says the title, however small a part of the page it is. Else
-/// the `article` with the most text, or `main` where that holds more than twice as much, as it
-/// does around a list of teasers: either must hold a good part of the page's text, or it is only
-/// a card beside a story set in plain blocks. Else the entries of a list, or the block that
-/// scores best.
+/// A `main` with enough text holds the article, whatever lies outside it: its one article with
+/// the title or most of its text, else all of it. Without one, the one `article` with the title,
+/// then the longest if it holds a good part of the page, and failing that the entries of a list
+/// or the block that scores best, which may be the body.
 private func mainContent(_ body: Element, holdsTitle: TitleTest) throws -> Element {
-    let pageLength = try proseLength(body)
-    func isEnough(_ length: Int) -> Bool {
-        length >= minArticleLength && Double(length) >= Double(pageLength) * minShare
-    }
     let all = try body.select("article").array()
-    let articles = try all.filter { try !isNoiseNamed($0) || holdsTitle($0) }
-    let mains = try body.select(mainSelector).array()
-
+    let articles = try all.filter { try !isNoiseNamed($0) }
     // Where several articles have a top heading, they are a list and none of them is the story.
-    if try all.filter({ try !$0.select("h1").isEmpty() }).count <= 1,
-        let titled = try longest(articles.filter(holdsTitle)), titled.length >= minArticleLength
-    {
-        return titled.element
+    let isList = try all.filter { try !$0.select("h1").isEmpty() }.count > 1
+    func titled(_ candidates: [Element]) throws -> Element? {
+        if isList { return nil }
+        let found = try candidates.filter { try holdsTitle($0) && proseLength($0) >= minArticleLength }
+        return found.count == 1 ? found[0] : nil
     }
-    let article = try longest(articles)
-    let main = try longest(mains)
-    if let article, isEnough(article.length) {
-        if let main, main.length > article.length * 2 { return main.element }
-        return article.element
-    }
-    if let main, try isEnough(main.length) || main.length >= minArticleLength && holdsTitle(main.element) {
+
+    if let main = try longest(body.select(mainSelector).array()), main.length >= minArticleLength {
+        let inside = articles.filter { article in isInside(article) { $0 === main.element } }
+        if let story = try titled(inside) { return story }
+        if let article = try longest(inside), article.length * 2 > main.length { return article.element }
         return main.element
+    }
+    if let story = try titled(articles) { return story }
+    if let article = try longest(articles), article.length >= minArticleLength,
+        try Double(article.length) >= Double(proseLength(body)) * minShare
+    {
+        return article.element
     }
     return try entryList(body, articles) ?? bestBlock(body)
 }

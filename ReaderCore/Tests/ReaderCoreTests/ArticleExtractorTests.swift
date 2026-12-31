@@ -177,6 +177,27 @@ struct ArticleExtractorTests {
         #expect(texts.contains("Entry 8"))
     }
 
+    @Test(arguments: [
+        "has-comments", "no-comments", "with-comments", "without-comments", "comments-open",
+        "comments-closed", "post comments_enabled", "commentsDisabled",
+    ])
+    func aWrapperThatOnlyFlagsCommentsIsNotStripped(name: String) throws {
+        let html = page("<h1>A Page</h1><div class=\"\(name)\"><article><p>\(long)</p></article></div>")
+        #expect(try extract(html).texts == [long])
+    }
+
+    @Test func aShortStoryInMainIsNotReplacedByCardsOutsideIt() throws {
+        let cards = String(repeating: "<article><p>\(long) More.</p></article>", count: 8)
+        let html = page("<h1>A Page</h1><main><p>\(long)</p></main><div>\(cards)</div>")
+        #expect(try extract(html).texts == [long])
+    }
+
+    @Test func aMainWithTheTitleIsReadOverALongerCardOutsideIt() throws {
+        let card = "<article><p>\(long) \(long)</p></article>"
+        let html = page("<main><h1>A Page</h1><p>\(long)</p></main>" + card)
+        #expect(try extract(html).texts == [long])
+    }
+
     @Test(arguments: ["form", "div class=\"has-sidebar\"", "div aria-hidden=\"true\""])
     func aWrapperAroundTheWholePageIsNotStripped(tag: String) throws {
         let name = tag.prefix { $0 != " " }
