@@ -285,11 +285,25 @@ struct ArticleExtractorTests {
     }
 
     @Test(arguments: [
-        "", "<table><tr><td>\(long)</td></tr></table>", "<p>Choose a guide. Each one is short.</p>",
+        "", "<table><tr><td>1984</td></tr></table>", "<p>Choose a guide. Each one is short.</p>",
     ])
     func linksStayWhereLittleElseWouldBeRead(beside: String) throws {
         let html = page("<main>\(beside)\(links(["Install", "Use", "Remove"]))</main>")
         #expect(try extract(html).texts.suffix(3) == ["Install", "Use", "Remove"])
+    }
+
+    @Test(arguments: ["", "<h1>A Page</h1>"])
+    func aMenuOutsideALayoutTableDoesNotStandForThePage(heading: String) throws {
+        let table = "<table><tr><td><p>\(long)</p><p>\(long)</p></td></tr></table>"
+        let html = page(heading + links(["Home", "About", "Contact"]) + table)
+        #expect(try extract(html).texts == [long, long])
+    }
+
+    @Test(arguments: ["?", "!", "."])
+    func aMenuWhoseLastLinkEndsAsASentenceDoesIsDropped(mark: String) throws {
+        let menu =
+            #"<div><a href="/">Home</a> <a href="/a">About</a> <a href="/h">Need help\#(mark)</a></div>"#
+        #expect(try extract(page("<article>\(menu)<p>\(long)</p></article>")).texts == [long])
     }
 
     @Test func aPageOfContentsKeepsItsLinks() throws {

@@ -62,15 +62,17 @@ Not to be simplified away:
   (`isSectionName`): PDFKit's stand-ins for embedded fonts, LaTeX's among them, are never bold.
 - Lines at right angles to most of their page are dropped (arXiv stamps). PDFKit can join such a stamp to a
   line of the text, so `readLines` splits a far too tall line by place.
-- `importPDF` takes a lock for each page as a precaution: one test run crashed inside PDFKit while several
-  threads set out pages. It was seen once and has not been reproduced.
+- `make test` crashes now and then (about 1 run in 40) in `PDFPage.attributedString`, with a nil `NSFont`.
+  The cause is not known. The lock for each page in `importPDF` was a precaution and has not cured it.
 - `ArticleExtractor.mainContent` picks the article in a fixed order: within a `main` with enough text, its
   titled `article`, else one with most of its text, else all of it; without such a `main`, the titled
   `article`, a long enough one, a list of entries, then the best-scoring block.
 - The id of a section, or one that says what its heading says, does not mark it as noise (`noiseTokens`):
   `<section id="cookies">` is part of the article.
-- Blocks of links with next to nothing else are dropped (language lists, categories), unless only headings
-  would be left. A page that yields no words is read again with its tables as blocks.
+- Blocks of links with next to nothing else are dropped (language lists, categories), unless under 200
+  letters besides headings would be left; a sentence made of links stays. A page that yields no words, or
+  under 200 letters outside links and headings while its tables hold that many, is read again with its tables
+  as blocks, and that reading is kept if it has more.
 - Web pages are parsed on a thread with an 8 MB stack: a task's overflows a few hundred elements deep.
 - Web text is decoded by `decodeWebText`, not the EPUB's `decodeText`.
 - `project.yml` turns App Transport Security off (`NSAllowsArbitraryLoads`), for `http` addresses.

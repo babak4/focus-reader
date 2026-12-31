@@ -4,8 +4,8 @@ import CryptoKit
 import Foundation
 import PDFKit
 
-/// A precaution: one test run crashed inside PDFKit while tests set out pages on several threads,
-/// as two documents opened close together would. It was seen once and has not been reproduced.
+/// A precaution that has not cured it: now and then a test run crashes in `PDFPage.attributedString`,
+/// with this lock or without. The cause is not known.
 private let layout = NSLock()
 
 /// The largest PDF that is read.

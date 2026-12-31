@@ -11,8 +11,15 @@ private let minArticleLength = 200
 private let minShare = 0.4
 /// The score below which no block is believed to be the article.
 private let minScore = 5.0
+/// The fewest letters that are more than a sentence or two, and so worth reading without the
+/// lists of links or the tables beside them.
+private let minProseLetters = 200
 
 private typealias Article = (title: String, paragraphs: [Paragraph], headings: [ArticleHeading])
+
+/// One way of reading a page: the article, nil if there are no words, and how much of it and of
+/// the page's tables is text outside links, in letters and digits.
+private typealias Reading = (article: Article?, prose: Int, tabled: Int)
 
 /// Returns a page's title, the article's paragraphs and its headings. `url` names a page that
 /// has no title. Throws `ImportError.noReadableText` if there are no words, and whatever
@@ -20,17 +27,21 @@ private typealias Article = (title: String, paragraphs: [Paragraph], headings: [
 func extractArticle(
     html: String, url: URL, checkCancelled: () throws -> Void = {}
 ) throws -> (title: String, paragraphs: [Paragraph], headings: [ArticleHeading]) {
-    do {
-        return try readArticle(html, url, tablesAsBlocks: false, checkCancelled: checkCancelled)
-    } catch ImportError.noReadableText {
-        // Old pages are laid out with tables, which are otherwise left out as data.
-        return try readArticle(html, url, tablesAsBlocks: true, checkCancelled: checkCancelled)
+    let plain = try readPage(html, url, tablesAsBlocks: false, checkCancelled: checkCancelled)
+    // Old pages are laid out with tables, which are otherwise left out as data.
+    if plain.article == nil || plain.prose < minProseLetters && plain.tabled >= minProseLetters {
+        let laidOut = try readPage(html, url, tablesAsBlocks: true, checkCancelled: checkCancelled)
+        if let article = laidOut.article, plain.article == nil || laidOut.prose > plain.prose {
+            return article
+        }
     }
+    guard let article = plain.article else { throw ImportError.noReadableText }
+    return article
 }
 
-private func readArticle(
+private func readPage(
     _ html: String, _ url: URL, tablesAsBlocks: Bool, checkCancelled: () throws -> Void
-) throws -> Article {
+) throws -> Reading {
     try checkCancelled()
     let document = try SwiftSoup.parse(html)
     try checkCancelled()
@@ -50,11 +61,23 @@ private func readArticle(
         }
     }
     try strip(body, heading: heading, holdsTitle: holdsTitle)
+    let tabled = try body.select("table").array()
+        .filter { table in !isInside(table) { $0.tagName() == "table" } }
+        .reduce(0) { sum, table in
+            let inTable = tally(table, skipping: skippedTags.subtracting(["table"]))
+            return sum + inTable.letters - inTable.linked
+        }
     try checkCancelled()
     let container = try mainContent(body, holdsTitle: holdsTitle)
     try removeCards(in: container, holdsTitle: holdsTitle)
     try removeLinkBlocks(in: container, holdsTitle: holdsTitle)
     try checkCancelled()
+    var tallies: [ObjectIdentifier: Tally] = [:]
+    let all = tally(container, skipping: skippedTags) { tallies[ObjectIdentifier($0)] = $1 }
+    let prose = try container.select(headingSelector).reduce(all.letters - all.linked) { left, heading in
+        let inHeading = tallies[ObjectIdentifier(heading)] ?? Tally()
+        return left - (inHeading.letters - inHeading.linked)
+    }
 
     // An id on each heading tells where it starts, as one can come out as several paragraphs.
     let marker = "reader-heading-"
@@ -75,7 +98,7 @@ private func readArticle(
         starts.remove(first)
         starts = Set(starts.map(moved))
     }
-    guard paragraphs.contains(where: { !$0.words.isEmpty }) else { throw ImportError.noReadableText }
+    guard paragraphs.contains(where: { !$0.words.isEmpty }) else { return (nil, 0, tabled) }
 
     var headings: [ArticleHeading] = []
     var previous: Int?
@@ -87,7 +110,7 @@ private func readArticle(
         }
         previous = index
     }
-    return (title, paragraphs, headings)
+    return ((title, paragraphs, headings), prose, tabled)
 }
 
 /// Two or more headings of the top level each start a chapter. The contents list nests the
@@ -433,9 +456,25 @@ private struct Tally {
     }
 }
 
-/// The fewest letters that are more than a sentence or two, and so worth reading without the
-/// lists of links beside them.
-private let minLettersBesideLinks = 200
+/// Counts an element from the bottom up, telling `visit` of each in it, as asking each block for
+/// its text is slow on a deep page. What is in a `skipped` element, which is not read out, counts
+/// for nothing.
+@discardableResult private func tally(
+    _ node: Node, skipping skipped: Set<String>, visit: (Element, Tally) -> Void = { _, _ in }
+) -> Tally {
+    var sum = Tally()
+    if let text = node as? TextNode {
+        sum.letters = text.getWholeText().count { $0.isLetter || $0.isNumber }
+    } else if let element = node as? Element, !skipped.contains(element.tagName()) {
+        for child in element.getChildNodes() { sum += tally(child, skipping: skipped, visit: visit) }
+        if element.tagName() == "a" {
+            sum.linked = sum.letters
+            sum.links += 1
+        }
+        visit(element, sum)
+    }
+    return sum
+}
 
 /// Takes out the menus, language lists, category boxes and the like that are set among the text:
 /// lists and blocks of several links with next to nothing else. A sentence made of links stays.
@@ -443,42 +482,28 @@ private let minLettersBesideLinks = 200
 /// to read and stay.
 private func removeLinkBlocks(in container: Element, holdsTitle: TitleTest) throws {
     var tallies: [ObjectIdentifier: Tally] = [:]
-    /// Counted once from the bottom up, as asking each block for its text is slow on a deep page.
-    func count(_ node: Node) -> Tally {
-        var tally = Tally()
-        if let text = node as? TextNode {
-            tally.letters = text.getWholeText().count { $0.isLetter || $0.isNumber }
-        } else if let element = node as? Element, !skippedTags.contains(element.tagName()) {
-            // What is not read out, such as a table, counts for nothing.
-            for child in element.getChildNodes() { tally += count(child) }
-            if element.tagName() == "a" {
-                tally.linked = tally.letters
-                tally.links += 1
-            }
-            tallies[ObjectIdentifier(element)] = tally
-        }
-        return tally
-    }
-    let all = count(container)
+    let all = tally(container, skipping: skippedTags) { tallies[ObjectIdentifier($0)] = $1 }
 
     var blocks: [Element] = []
     var found: Set<ObjectIdentifier> = []
     var left = all.letters
     for block in try container.select("div, dl, ol, ul").array() where block !== container {
-        let tally = tallies[ObjectIdentifier(block)] ?? Tally()
-        guard tally.links >= 3, tally.linked > 0, (tally.letters - tally.linked) * 10 <= tally.letters,
+        let inBlock = tallies[ObjectIdentifier(block)] ?? Tally()
+        let unlinked = inBlock.letters - inBlock.linked
+        // A sentence has words of its own, where a menu may only end as one does.
+        guard inBlock.links >= 3, inBlock.linked > 0, unlinked * 10 <= inBlock.letters,
             !isInside(block, { found.contains(ObjectIdentifier($0)) }), try !holdsTitle(block),
-            try !isSentence(block)
+            try unlinked == 0 || !isSentence(block)
         else { continue }
         blocks.append(block)
         found.insert(ObjectIdentifier(block))
-        left -= tally.letters
+        left -= inBlock.letters
     }
     for heading in try container.select(headingSelector)
     where !isInside(heading, { found.contains(ObjectIdentifier($0)) }) {
         left -= tallies[ObjectIdentifier(heading)]?.letters ?? 0
     }
-    guard left >= minLettersBesideLinks else { return }
+    guard left >= minProseLetters else { return }
     for block in blocks { try block.remove() }
 }
 
