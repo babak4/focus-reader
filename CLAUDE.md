@@ -120,8 +120,9 @@ Application Support. Not to be simplified away:
 `ClaudeEngine` (in ReaderCore, so that it is tested, against a stand-in shell script) runs one `claude -p`
 for each conversation. Nothing is sent, and no process started, until the reader has asked and agreed, and
 discussions are never written to disk. Not to be simplified away:
-- `claudeArguments`: no tools, MCP servers, settings or saved sessions, so that text in a book can only ever
-  produce words. Never `--bare`: it ignores the subscription.
+- `claudeArguments`: only Haiku 5.5, the user's choice (no `--fallback-model`). No tools, MCP servers,
+  settings or saved sessions, so that text in a book can only ever produce words. Never
+  `--bare`: it ignores the subscription.
 - The environment is only `HOME`, `USER` and `PATH` (`claude`'s folder first, for npm's `node`), never the
   app's own, so that no `ANTHROPIC_API_KEY` bills a question.
 - The process works in a new empty folder, as its path is sent.

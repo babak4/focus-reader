@@ -97,6 +97,8 @@ Fixed instructions **(call, wording to be tuned by trying it)**: the reader is r
 
 The model is Sonnet 5.6 (`claude-sonnet-5-6`): in a small trial it was about as fast as Haiku and gave more on tone **(call)**.
 
+- Since changed: the model is Haiku 5.5 (`claude-haiku-5-5`), and only that **(user)**.
+
 ## Running `claude`
 
 - Looked for in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, since an app started from Finder does not have the shell's `PATH`.

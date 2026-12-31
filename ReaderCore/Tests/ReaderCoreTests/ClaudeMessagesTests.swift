@@ -85,7 +85,7 @@ struct ClaudeMessagesTests {
     @Test func theCommandCanOnlyTalk() {
         #expect(
             claudeArguments.starts(with: [
-                "-p", "--model", "claude-sonnet-5-6", "--input-format", "stream-json",
+                "-p", "--model", "claude-haiku-5-5", "--input-format", "stream-json",
                 "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                 "--tools", "", "--strict-mcp-config", "--setting-sources", "",
                 "--no-session-persistence", "--system-prompt",
