@@ -42,6 +42,11 @@ private func at(_ chapter: Int, _ paragraph: Int, _ word: Int) -> Position {
         Storage(directory: directory)
     }
 
+    /// The path of a page's kept copy, whether or not it is there.
+    func cacheFile(_ id: String) -> URL {
+        directory.appending(path: "cache/\(id).cache")
+    }
+
     func put(_ json: String, in name: String) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try Data(json.utf8).write(to: directory.appending(path: name))
@@ -63,6 +68,17 @@ private func at(_ chapter: Int, _ paragraph: Int, _ word: Int) -> Position {
                 ofItemAtPath: directory.appending(path: name).path)
         }
     }
+}
+
+private let address = URL(string: "https://example.com/story")!
+private let webID = webBookID(for: address)
+
+private func resource(mimeType: String? = "text/html", textEncodingName: String? = "utf-8")
+    -> FetchedResource
+{
+    FetchedResource(
+        data: Data([0, 1, 2, 255]), finalURL: URL(string: "https://example.com/story/full?page=1")!,
+        mimeType: mimeType, textEncodingName: textEncodingName)
 }
 
 @MainActor struct StorageTests {
@@ -353,5 +369,140 @@ private func at(_ chapter: Int, _ paragraph: Int, _ word: Int) -> Position {
         #expect(recents[0].place == at(0, 0, 0))
         #expect(recents[0].progress == 0)
         #expect(folder.contents(of: "recents.json.corrupt") == json)
+    }
+
+    @Test func aWebPageKeepsItsAddressPlaceAndProgressAcrossAReload() throws {
+        let folder = try Folder()
+        let storage = folder.storage()
+        _ = try storage.opened(book(webID), at: address)
+        storage.savePlace(at(1, 0, 1), bookID: webID)
+
+        let reloaded = folder.storage()
+        let recent = try #require(reloaded.recents.first)
+
+        #expect(recent.webURL == address)
+        #expect(recent.isWeb)
+        #expect(recent.bookmark.isEmpty)
+        #expect(recent.fileURL == nil)
+        #expect(recent.place == at(1, 0, 1))
+        #expect(recent.progress == 0.75)
+        #expect(try reloaded.opened(book(webID), at: address) == at(1, 0, 1))
+    }
+
+    @Test func aBookFromAFileIsWrittenWithoutAWebAddress() throws {
+        let folder = try Folder()
+        let storage = folder.storage()
+
+        _ = try storage.opened(book(), at: folder.file("a.epub"))
+
+        #expect(storage.recents[0].webURL == nil)
+        #expect(!storage.recents[0].isWeb)
+        #expect(folder.contents(of: "recents.json")?.contains("webURL") == false)
+    }
+
+    @Test func anEntrySavedBeforeWebPagesHasNoAddress() throws {
+        let folder = try Folder()
+        try folder.put(
+            #"[{"id": "old", "title": "T", "bookmark": "", "lastOpened": 0, "progress": 0.5, "#
+                + #""place": {"chapter": 1, "paragraph": 0, "word": 1}}]"#,
+            in: "recents.json")
+
+        let recent = try #require(folder.storage().recents.first)
+
+        #expect(recent.webURL == nil)
+        #expect(!recent.isWeb)
+        #expect(recent.place == at(1, 0, 1))
+        #expect(recent.progress == 0.5)
+        #expect(folder.contents(of: "recents.json.corrupt") == nil)
+    }
+
+    @Test(arguments: [#""file:///etc/hosts""#, #""ftp://example.com/a""#, #""example.com""#, "7"])
+    func anAddressThatIsNotAWebOneIsNotRead(json: String) throws {
+        let folder = try Folder()
+        try folder.put(#"[{"id": "kept", "webURL": \#(json)}]"#, in: "recents.json")
+
+        let recent = try #require(folder.storage().recents.first)
+
+        #expect(recent.id == "kept")
+        #expect(recent.webURL == nil)
+    }
+
+    @Test(arguments: [("text/html", "utf-8"), (nil, nil)] as [(String?, String?)])
+    func aKeptPageIsReadBackOffTheMainThread(mimeType: String?, encoding: String?) async throws {
+        let folder = try Folder()
+        let storage = folder.storage()
+        let kept = resource(mimeType: mimeType, textEncodingName: encoding)
+        let id = webID
+
+        let read = await Task.detached {
+            storage.cacheResource(kept, for: id)
+            return storage.cachedResource(for: id)
+        }.value
+        let reloaded = folder.storage().cachedResource(for: id)
+
+        for copy in [read, reloaded] {
+            #expect(copy?.data == kept.data)
+            #expect(copy?.finalURL == kept.finalURL)
+            #expect(copy?.mimeType == mimeType)
+            #expect(copy?.textEncodingName == encoding)
+        }
+        #expect(FileManager.default.fileExists(atPath: folder.cacheFile(id).path))
+    }
+
+    @Test func removingAWebPageDeletesItsKeptCopy() throws {
+        let folder = try Folder()
+        let storage = folder.storage()
+        _ = try storage.opened(book(webID), at: address)
+        storage.cacheResource(resource(), for: webID)
+
+        storage.remove(bookID: webID)
+
+        #expect(storage.cachedResource(for: webID) == nil)
+        #expect(!FileManager.default.fileExists(atPath: folder.cacheFile(webID).path))
+    }
+
+    @Test func aKeptCopyThatIsMissingOrDamagedCountsAsNone() throws {
+        let folder = try Folder()
+        let storage = folder.storage()
+        #expect(storage.cachedResource(for: webID) == nil)
+        storage.cacheResource(resource(), for: webID)
+
+        try Data("not a property list".utf8).write(to: folder.cacheFile(webID))
+
+        #expect(storage.cachedResource(for: webID) == nil)
+    }
+
+    @Test(arguments: ["one", "../x", "url-", "url-../../x", "url-0g", "url-１２", "url-ab\n"])
+    func anIdThatIsNotAWebPagesNeverNamesAFile(id: String) throws {
+        let folder = try Folder()
+        let storage = folder.storage()
+
+        storage.cacheResource(resource(), for: id)
+
+        #expect(storage.cachedResource(for: id) == nil)
+        #expect(folder.names.isEmpty)
+    }
+
+    @Test func anIdThatIsNotAWebPagesNeverDeletesAFile() throws {
+        let folder = try Folder()
+        let storage = folder.storage()
+        // Where "../x" would lead from the folder of kept copies.
+        storage.cacheResource(resource(), for: webID)
+        try folder.put("keep me", in: "x.cache")
+
+        storage.remove(bookID: "../x")
+
+        #expect(folder.contents(of: "x.cache") == "keep me")
+    }
+
+    @Test func aCopyThatCannotBeWrittenIsDoneWithout() throws {
+        let folder = try Folder()
+        // A file where the folder of copies should be.
+        try folder.put("", in: "cache")
+        let storage = folder.storage()
+
+        storage.cacheResource(resource(), for: webID)
+
+        #expect(storage.cachedResource(for: webID) == nil)
     }
 }

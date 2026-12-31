@@ -1,10 +1,15 @@
-// What is kept between runs: the reader's settings and the books recently read, as JSON files.
+// What is kept between runs: settings and recent books as JSON files, and copies of web pages.
 import Foundation
 import Observation
 
 private let settingsFile = "settings.json"
 private let recentsFile = "recents.json"
+private let cacheFolder = "cache"
 private let bookStart = Position(chapter: 0, paragraph: 0, word: 0)
+
+private func isWebAddress(_ url: URL) -> Bool {
+    ["http", "https"].contains(url.scheme?.lowercased())
+}
 
 /// The reader's choices. The defaults are those of a first launch.
 public struct Settings: Codable, Equatable, Sendable {
@@ -66,7 +71,10 @@ public struct Settings: Codable, Equatable, Sendable {
 /// A book that has been opened, and where its reader stopped.
 public struct RecentBook: Codable, Identifiable, Sendable {
     public let id, title: String
+    /// Empty for a web page.
     public var bookmark: Data
+    /// The address of a web page, nil for a file.
+    public var webURL: URL?
     public var place: Position
     public var lastOpened: Date
     /// The share of the book's words before `place`.
@@ -74,7 +82,7 @@ public struct RecentBook: Codable, Identifiable, Sendable {
 
     init(
         id: String, title: String, bookmark: Data, place: Position, lastOpened: Date,
-        progress: Double
+        progress: Double, webURL: URL? = nil
     ) {
         self.id = id
         self.title = title
@@ -82,6 +90,7 @@ public struct RecentBook: Codable, Identifiable, Sendable {
         self.place = place
         self.lastOpened = lastOpened
         self.progress = progress
+        self.webURL = webURL
     }
 
     /// Only the id is needed; any other field that is missing or unreadable takes a default.
@@ -99,13 +108,18 @@ public struct RecentBook: Codable, Identifiable, Sendable {
         values.read(.place, into: &place)
         values.read(.lastOpened, into: &lastOpened)
         values.read(.progress, into: &progress)
+        values.read(.webURL, into: &webURL)
+        // It will be downloaded from, so nothing else is taken from the file.
+        if let url = webURL, !isWebAddress(url) { webURL = nil }
     }
 
+    public var isWeb: Bool { webURL != nil }
+
     /// Where the file is now, even if moved or renamed. Nil if it cannot be found, or has been
-    /// thrown away.
+    /// thrown away, and for a web page.
     public var fileURL: URL? {
         var isStale = false
-        guard
+        guard !bookmark.isEmpty,
             let url = try? URL(
                 resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
                 bookmarkDataIsStale: &isStale),
@@ -133,6 +147,7 @@ public struct RecentBook: Codable, Identifiable, Sendable {
     public private(set) var recents: [RecentBook]
 
     private var stored: Settings
+    /// Never changes, so the kept copies can be reached from any thread.
     private let directory: URL
     /// The files that are there but could not be read, which are not to be written over.
     private let unreadable: Set<String>
@@ -164,7 +179,8 @@ public struct RecentBook: Codable, Identifiable, Sendable {
 
     /// Lists the book as the latest read, and returns the saved place, or the start.
     public func opened(_ book: Book, at url: URL) throws -> Position {
-        let bookmark = try url.bookmarkData()
+        let webURL = isWebAddress(url) ? url : nil
+        let bookmark = webURL == nil ? try url.bookmarkData() : Data()
         let navigator = Navigator(book: book)
         reading = (book.id, navigator)
         let place = navigator.clamp(recents.first { $0.id == book.id }?.place ?? bookStart)
@@ -172,7 +188,7 @@ public struct RecentBook: Codable, Identifiable, Sendable {
         recents.insert(
             RecentBook(
                 id: book.id, title: book.title, bookmark: bookmark, place: place,
-                lastOpened: .now, progress: navigator.progress(at: place).book),
+                lastOpened: .now, progress: navigator.progress(at: place).book, webURL: webURL),
             at: 0)
         write(recents, to: recentsFile)
         return place
@@ -191,10 +207,63 @@ public struct RecentBook: Codable, Identifiable, Sendable {
         write(recents, to: recentsFile)
     }
 
-    /// Forgets the book and its place. The file itself is not touched.
+    /// Forgets the book, its place and any copy kept of it. The reader's own file is not touched.
     public func remove(bookID: String) {
         recents.removeAll { $0.id == bookID }
         write(recents, to: recentsFile)
+        if let file = cacheFile(for: bookID) {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    /// Keeps what a web page's address gave. Not on the main actor, as it can be very large.
+    public nonisolated func cacheResource(_ resource: FetchedResource, for bookID: String) {
+        guard let file = cacheFile(for: bookID) else { return }
+        do {
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            // A binary property list holds the data as it is, where JSON would need base64.
+            let encoder = PropertyListEncoder()
+            encoder.outputFormat = .binary
+            try encoder.encode(CachedResource(resource)).write(to: file, options: .atomic)
+        } catch {
+            NSLog("Could not save %@: %@", file.lastPathComponent, error.localizedDescription)
+        }
+    }
+
+    /// The copy kept of a web page, or nil if there is none that can be read.
+    public nonisolated func cachedResource(for bookID: String) -> FetchedResource? {
+        guard let file = cacheFile(for: bookID), let data = try? Data(contentsOf: file) else {
+            return nil
+        }
+        return (try? PropertyListDecoder().decode(CachedResource.self, from: data))?.resource
+    }
+
+    /// Nil unless the id is a web page's. An id comes from a file that could say anything, such
+    /// as "../x", so no other is made into a file name.
+    private nonisolated func cacheFile(for bookID: String) -> URL? {
+        guard bookID.wholeMatch(of: /url-[0-9a-fA-F]+/) != nil else { return nil }
+        return directory.appending(path: cacheFolder).appending(path: "\(bookID).cache")
+    }
+
+    /// A `FetchedResource` as it is written.
+    private struct CachedResource: Codable {
+        let data: Data
+        let finalURL: URL
+        let mimeType, textEncodingName: String?
+
+        init(_ resource: FetchedResource) {
+            data = resource.data
+            finalURL = resource.finalURL
+            mimeType = resource.mimeType
+            textEncodingName = resource.textEncodingName
+        }
+
+        var resource: FetchedResource {
+            FetchedResource(
+                data: data, finalURL: finalURL, mimeType: mimeType,
+                textEncodingName: textEncodingName)
+        }
     }
 
     /// An entry of the recent books file, empty if it makes no sense.
