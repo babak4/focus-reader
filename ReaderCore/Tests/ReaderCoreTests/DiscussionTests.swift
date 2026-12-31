@@ -9,13 +9,21 @@ import Testing
     var onEvent: ((Int, AskEvent) -> Void)?
     private(set) var asked: [(message: String, id: Int)] = []
     private(set) var ends = 0
+    private(set) var hasConversation = false
 
     func ask(_ message: String, id: Int) {
+        hasConversation = true
         asked.append((message, id))
     }
 
     func end() {
+        hasConversation = false
         ends += 1
+    }
+
+    /// As when the process dies between two questions.
+    func loseConversation() {
+        hasConversation = false
     }
 
     func send(_ event: AskEvent, id: Int? = nil) {
@@ -92,6 +100,38 @@ private func at(_ paragraph: Int, _ word: Int) -> Position {
         discussion.ask()
         discussion.agree()
         #expect(agreements == 1 && engine.asked.count == 1 && !discussion.needsAgreement)
+    }
+
+    @Test func agreeingWhenNotAskedToDoesNothing() {
+        let discussion = make(agreed: false)
+        var agreements = 0
+        discussion.onAgree = { agreements += 1 }
+        discussion.draft = "Why?"
+        discussion.agree()
+        #expect(agreements == 0 && engine.asked.isEmpty)
+        discussion.ask()
+        #expect(discussion.needsAgreement && engine.asked.isEmpty)
+    }
+
+    @Test func theReaderAgreesOnlyOnce() {
+        let discussion = make(agreed: false)
+        discussion.draft = "Why?"
+        discussion.ask()
+        discussion.agree()
+        engine.send(.finished)
+        discussion.draft = "And?"
+        discussion.ask()
+        #expect(engine.asked.count == 2 && !discussion.needsAgreement)
+    }
+
+    @Test func aConversationLostAfterAnAnswerIsRetold() {
+        ask("Why?")
+        engine.send(.text("So."))
+        engine.send(.finished)
+        engine.loseConversation()
+        ask("And?")
+        let turn = AskTurn(passage: first, question: "Why?", answer: "So.")
+        #expect(engine.asked[1].message == askMessage("And?", passage: first, after: nil, earlier: [turn]))
     }
 
     @Test func aSecondQuestionWaitsForTheAnswer() {

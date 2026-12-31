@@ -93,6 +93,16 @@ private let longBook = Book(
         #expect(places == [at(0, 0, 3)])
     }
 
+    @Test func itSaysEachStepOfPlayback() {
+        let rig = Rig()
+        var places: [Position] = []
+        rig.session.onMove = { places.append($0) }
+
+        rig.play(for: 3.5)
+
+        #expect(places == [at(0, 0, 1), at(0, 0, 2), at(0, 0, 3), at(0, 0, 4), at(0, 1, 0), at(0, 1, 1)])
+    }
+
     @Test func itOpensPausedAtTheStartOfTheSavedSentence() {
         let rig = Rig(at: at(0, 0, 4))
 

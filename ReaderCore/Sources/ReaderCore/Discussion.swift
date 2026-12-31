@@ -8,6 +8,8 @@ private let answerTime: TimeInterval = 60
 /// `end`.
 @MainActor public protocol AskEngine: AnyObject {
     var isAvailable: Bool { get }
+    /// Whether what was asked before is still known: from `ask` until `end`, or until it is lost.
+    var hasConversation: Bool { get }
     /// What happens to the answer to the question asked with this id.
     var onEvent: ((Int, AskEvent) -> Void)? { get set }
     /// Starts a conversation if none is under way.
@@ -49,8 +51,6 @@ private let answerTime: TimeInterval = 60
     private var place: Position
     private var agreed: Bool
     private var lastID = 0
-    /// Whether the engine has been told what is in `exchanges`.
-    private var engineHoldsConversation = false
     /// Cancels giving up on the answer.
     private var cancelTimeout: (() -> Void)?
 
@@ -81,7 +81,7 @@ private let answerTime: TimeInterval = 60
             return
         }
         let earlier =
-            engineHoldsConversation
+            engine.hasConversation
             ? [] : exchanges.map { AskTurn(passage: $0.passage, question: $0.question, answer: $0.answer) }
         let message = askMessage(question, passage: passage, after: exchanges.last?.passage, earlier: earlier)
         lastID += 1
@@ -90,12 +90,12 @@ private let answerTime: TimeInterval = 60
         draft = ""
         failure = nil
         // All is set before asking, as the engine may report a failure at once.
-        engineHoldsConversation = true
         awaitAnswer()
         engine.ask(message, id: lastID)
     }
 
     public func agree() {
+        guard needsAgreement else { return }
         agreed = true
         needsAgreement = false
         onAgree?()
@@ -163,6 +163,5 @@ private let answerTime: TimeInterval = 60
     private func endConversation() {
         cancelTimeout?()
         engine.end()
-        engineHoldsConversation = false
     }
 }
