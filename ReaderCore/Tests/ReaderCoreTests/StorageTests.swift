@@ -274,6 +274,28 @@ private func resource(mimeType: String? = "text/html", textEncodingName: String?
         #expect(folder.contents(of: "settings.json.corrupt") == nil)
     }
 
+    @Test func theAskSettingsAreKept() throws {
+        let folder = try Folder()
+        let storage = folder.storage()
+
+        storage.settings.askScope = .sentence
+        storage.settings.askAgreed = true
+
+        let settings = folder.storage().settings
+        #expect(settings.askScope == .sentence)
+        #expect(settings.askAgreed)
+    }
+
+    @Test func anUnknownAskScopeIsTheParagraph() throws {
+        let folder = try Folder()
+        try folder.put(#"{"askScope": "page", "size": 30}"#, in: "settings.json")
+
+        let settings = folder.storage().settings
+
+        #expect(settings.askScope == .paragraph)
+        #expect(settings.size == 30)
+    }
+
     @Test func numbersOutsideTheRangesAreClampedWhenReadAndWhenSet() throws {
         let folder = try Folder()
         try folder.put(

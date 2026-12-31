@@ -32,6 +32,10 @@ public struct Settings: Codable, Equatable, Sendable {
     public var waitAfterParagraph = false
     public var voiceOn = true
     public var voiceID: String?
+    /// The passage sent with a question unless another is picked.
+    public var askScope = AskScope.paragraph
+    /// Whether the reader has agreed to text being sent to Claude.
+    public var askAgreed = false
 
     public init() {}
 
@@ -55,6 +59,8 @@ public struct Settings: Codable, Equatable, Sendable {
         values.read(.waitAfterParagraph, into: &waitAfterParagraph)
         values.read(.voiceOn, into: &voiceOn)
         values.read(.voiceID, into: &voiceID)
+        values.read(.askScope, into: &askScope)
+        values.read(.askAgreed, into: &askAgreed)
     }
 
     /// With every number brought within its range.
