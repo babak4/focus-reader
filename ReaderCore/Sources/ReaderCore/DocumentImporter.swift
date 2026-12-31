@@ -55,8 +55,42 @@ func decodeText(_ data: Data, charset: String? = nil) -> String {
         ?? String(decoding: data, as: UTF8.self)
 }
 
+/// Decodes what was downloaded as a browser would: one bad byte does not make a UTF-8 page into
+/// Latin-1, and names of narrower encodings stand for the wider ones that pages really use.
+func decodeWebText(_ data: Data, charset: String? = nil) -> String {
+    if data.starts(with: [0xEF, 0xBB, 0xBF]) { return String(decoding: data.dropFirst(3), as: UTF8.self) }
+    if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) { return decodeText(data) }
+    for name in [charset?.lowercased(), declaredCharset(data)].compactMap({ $0 }) {
+        let wider =
+            switch name {
+            case "utf-8", "utf8": "utf-8"
+            case "iso-8859-1", "iso_8859-1", "latin1", "us-ascii", "ascii": "windows-1252"
+            case "gb2312", "gbk": "gb18030"
+            default: name
+            }
+        if wider == "utf-8" { return String(decoding: data, as: UTF8.self) }
+        if let encoding = encoding(named: wider), let text = String(data: data, encoding: encoding) {
+            return text
+        }
+    }
+    // With nothing to go by, UTF-8 if nearly all that is not ASCII reads as it.
+    let text = String(decoding: data, as: UTF8.self)
+    var good = 0
+    var bad = 0
+    for scalar in text.unicodeScalars where !scalar.isASCII {
+        if scalar == "\u{FFFD}" { bad += 1 } else { good += 1 }
+    }
+    if bad == 0 || bad * 10 <= good { return text }
+    return String(data: data, encoding: .windowsCP1252) ?? String(data: data, encoding: .isoLatin1) ?? text
+}
+
 /// The encoding named by an XML declaration or an HTML `meta` element.
 func declaredEncoding(_ data: Data) -> String.Encoding? {
+    declaredCharset(data).flatMap(encoding(named:))
+}
+
+/// The name it gives, in lower case.
+private func declaredCharset(_ data: Data) -> String? {
     guard let head = String(data: data.prefix(4096), encoding: .isoLatin1),
         let match = head.firstMatch(
             of: /<(?:\?xml\s[^>]*?encoding|meta\s[^>]*?charset)\s*=\s*["']?([A-Za-z0-9._:\-]+)/
@@ -65,7 +99,7 @@ func declaredEncoding(_ data: Data) -> String.Encoding? {
     let name = match.1.lowercased()
     // A declaration that reads as ASCII cannot be in a wider encoding, whatever it says.
     if name.hasPrefix("utf-16") || name.hasPrefix("utf-32") { return nil }
-    return encoding(named: name)
+    return name
 }
 
 private func encoding(named name: String) -> String.Encoding? {

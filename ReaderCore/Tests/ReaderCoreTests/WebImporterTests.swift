@@ -88,6 +88,37 @@ struct CopiedAddressTests {
     }
 }
 
+struct WebTextTests {
+    private let word = "Curaçao “quoted” — naïve"
+
+    @Test(arguments: ["utf-8", nil])
+    func aBadByteDoesNotSpoilAUTF8Page(charset: String?) {
+        let data = Data(String(repeating: word, count: 5).utf8) + Data([0xFF])
+        #expect(decodeWebText(data, charset: charset).hasPrefix(word))
+    }
+
+    @Test func aDeclaredUTF8PageIsReadAsOneWhateverIsInIt() {
+        let data = Data("<meta charset=utf-8>é ".utf8) + Data([0xE9, 0xE9, 0xE9])
+        #expect(decodeWebText(data).contains(">é "))
+    }
+
+    @Test(arguments: ["iso-8859-1", "latin1", "US-ASCII", nil])
+    func narrowEncodingsAreReadAsWindows1252(charset: String?) {
+        let data = Data([0x93, 0x63, 0x61, 0x66, 0xE9, 0x94])
+        #expect(decodeWebText(data, charset: charset) == "“café”")
+    }
+
+    @Test(arguments: ["gb2312", "gbk"])
+    func chineseNamesStandForTheWidestOfThem(charset: String) {
+        // "€" as GB18030 writes it, which neither of the others has.
+        #expect(decodeWebText(Data([0xD6, 0xD0, 0xA2, 0xE3]), charset: charset) == "中€")
+    }
+
+    @Test func otherPathsDecodeAsBefore() {
+        #expect(decodeText(Data([0x93, 0xE9])) == "\u{93}é")
+    }
+}
+
 struct WebImporterTests {
     private let source = url("https://example.com/asked")
     private let offline = MockURLFetcher(result: .failure(.fetchFailed))

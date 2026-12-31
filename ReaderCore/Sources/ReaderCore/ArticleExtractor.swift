@@ -12,24 +12,49 @@ private let minShare = 0.4
 /// The score below which no block is believed to be the article.
 private let minScore = 5.0
 
+private typealias Article = (title: String, paragraphs: [Paragraph], headings: [ArticleHeading])
+
 /// Returns a page's title, the article's paragraphs and its headings. `url` names a page that
-/// has no title. Throws `ImportError.noReadableText` if there are no words.
-func extractArticle(html: String, url: URL) throws -> (
-    title: String, paragraphs: [Paragraph], headings: [ArticleHeading]
-) {
+/// has no title. Throws `ImportError.noReadableText` if there are no words, and whatever
+/// `checkCancelled`, called between the stages, throws.
+func extractArticle(
+    html: String, url: URL, checkCancelled: () throws -> Void = {}
+) throws -> (title: String, paragraphs: [Paragraph], headings: [ArticleHeading]) {
+    do {
+        return try readArticle(html, url, tablesAsBlocks: false, checkCancelled: checkCancelled)
+    } catch ImportError.noReadableText {
+        // Old pages are laid out with tables, which are otherwise left out as data.
+        return try readArticle(html, url, tablesAsBlocks: true, checkCancelled: checkCancelled)
+    }
+}
+
+private func readArticle(
+    _ html: String, _ url: URL, tablesAsBlocks: Bool, checkCancelled: () throws -> Void
+) throws -> Article {
+    try checkCancelled()
     let document = try SwiftSoup.parse(html)
+    try checkCancelled()
+    if tablesAsBlocks {
+        for element in try document.select("table, tbody, thead, tfoot, tr, td, th") {
+            try element.tagName("div")
+        }
+    }
+    try removePermalinks(document)
     // The title is often in what is about to be stripped.
-    let title = try pageTitle(document) ?? addressTitle(url)
+    let heading = try document.select("h1").first()
+    let title = try pageTitle(document).map { try withoutSuffix($0, after: heading) } ?? addressTitle(url)
     guard let body = document.body() else { throw ImportError.noReadableText }
-    let heading = try body.select("h1").first()
     func holdsTitle(_ element: Element) throws -> Bool {
         try element.select(headingSelector).contains {
             try $0 === heading || comparable($0.text()) == comparable(title)
         }
     }
     try strip(body, heading: heading, holdsTitle: holdsTitle)
+    try checkCancelled()
     let container = try mainContent(body, holdsTitle: holdsTitle)
     try removeCards(in: container, holdsTitle: holdsTitle)
+    try removeLinkBlocks(in: container, holdsTitle: holdsTitle)
+    try checkCancelled()
 
     // An id on each heading tells where it starts, as one can come out as several paragraphs.
     let marker = "reader-heading-"
@@ -125,6 +150,23 @@ private func pageTitle(_ document: Document) throws -> String? {
     return title.isEmpty ? nil : title
 }
 
+/// The page's own heading, where the title is it followed by the site's name, or by more than one.
+private func withoutSuffix(_ title: String, after heading: Element?) throws -> String {
+    let name = collapsed(try heading?.text() ?? "")
+    guard !name.isEmpty, let found = title.range(of: name, options: [.anchored, .caseInsensitive]),
+        title[found.upperBound...].prefixMatch(of: #/ (-|\||—|–|·|::) /#) != nil
+    else { return title }
+    return name
+}
+
+/// Takes out the "¶" or "#" that some sites set in a heading as a link to it.
+private func removePermalinks(_ document: Document) throws {
+    for link in try document.select("h1 a, h2 a, h3 a, h4 a, h5 a, h6 a")
+    where ["¶", "#", "§"].contains(collapsed(try link.text())) {
+        try link.remove()
+    }
+}
+
 /// Drops the last part of "Title | Site" and the like. Only a separator with spaces around it
 /// counts, so that a hyphenated word is left whole.
 private func withoutSiteName(_ title: String) -> String {
@@ -135,7 +177,7 @@ private func withoutSiteName(_ title: String) -> String {
 
 private func addressTitle(_ url: URL) -> String {
     let host = url.host() ?? ""
-    let name = url.deletingPathExtension().lastPathComponent
+    let name = fileName(of: url)
     return name.isEmpty || name == "/" ? host : "\(host)/\(name)"
 }
 
@@ -173,9 +215,10 @@ private let mainSelector = "main, [role=main]"
 
 /// The words of an element's classes and id: `relatedPosts` and `post-share` hold "related" and
 /// "share", while "unrelated" and "shared" are words of their own.
-private func nameTokens(_ element: Element) throws -> Set<String> {
-    let names = try element.className().split(whereSeparator: \.isWhitespace).map(String.init)
-    return (names + [element.id()]).reduce(into: []) { tokens, name in
+private func nameTokens(_ element: Element, includingID: Bool = true) throws -> Set<String> {
+    var names = try element.className().split(whereSeparator: \.isWhitespace).map(String.init)
+    if includingID { names.append(element.id()) }
+    return names.reduce(into: []) { tokens, name in
         let spaced = name.replacing(/([a-z0-9])([A-Z])/) { "\($0.1) \($0.2)" }
         let words = spaced.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
         // "tag-social" says what a post is about, not what the element is.
@@ -184,6 +227,23 @@ private func nameTokens(_ element: Element) throws -> Set<String> {
         let isFlag = !flagWords.isDisjoint(with: words)
         tokens.formUnion(isFlag ? words.filter { !commentNames.contains($0) } : words)
     }
+}
+
+/// The names that can mark an element as noise. The id of a section of an article is made from its
+/// heading, as in `<section id="cookies">`, so there it says what the text is about instead.
+private func noiseTokens(_ element: Element) throws -> Set<String> {
+    let tokens = try nameTokens(element)
+    if tokens.isDisjoint(with: noiseNames) || element.id().isEmpty { return tokens }
+    let classTokens = try nameTokens(element, includingID: false)
+    if element.tagName() == "section" || element.hasClass("section") { return classTokens }
+    // A comment thread is commonly headed by its own name.
+    if !tokens.subtracting(classTokens).isDisjoint(with: commentNames) { return tokens }
+    guard let heading = try element.select(headingSelector).first() else { return tokens }
+    // Without the section number that a heading may have and the id lacks.
+    func letters(_ text: String) -> Substring {
+        text.lowercased().filter { $0.isLetter || $0.isNumber }[...].drop(while: \.isNumber)
+    }
+    return try letters(heading.text()) == letters(element.id()) ? classTokens : tokens
 }
 
 private func isInside(_ element: Element, _ test: (Element) throws -> Bool) rethrows -> Bool {
@@ -208,7 +268,7 @@ private func strip(_ body: Element, heading: Element?, holdsTitle: TitleTest) th
             && !isInside(article) { outer in
                 try outer !== body && outer.tagName() != "html"
                     && (["aside", "footer", "nav"].contains(outer.tagName())
-                        || !nameTokens(outer).isDisjoint(with: commentNames.union(["related"])))
+                        || !noiseTokens(outer).isDisjoint(with: commentNames.union(["related"])))
             }
     }
     var keep: [Element] = try body.select(mainSelector).array()
@@ -222,11 +282,17 @@ private func strip(_ body: Element, heading: Element?, holdsTitle: TitleTest) th
         }
     }
 
+    /// What has been removed, and all that was in it, which need no look of their own.
+    var removed: Set<ObjectIdentifier> = []
     for element in try body.getAllElements().array() where element !== body {
+        if let parent = element.parent(), removed.contains(ObjectIdentifier(parent)) {
+            removed.insert(ObjectIdentifier(element))
+            continue
+        }
         guard try isNoise(element) else { continue }
         let tag = element.tagName()
         // A comment thread is kept only for what it holds, never for how long it is.
-        let isThread = try tag != "article" && !nameTokens(element).isDisjoint(with: commentNames)
+        let isThread = try tag != "article" && !noiseTokens(element).isDisjoint(with: commentNames)
         var isKept = holders.contains(ObjectIdentifier(element))
         if !isKept && isThread {
             isKept = heading.map { isInside($0) { $0 === element } } ?? false
@@ -236,6 +302,7 @@ private func strip(_ body: Element, heading: Element?, holdsTitle: TitleTest) th
                 || (!controlTags.contains(tag) && element.text().count * 2 > pageLength)
         }
         if !isKept {
+            removed.insert(ObjectIdentifier(element))
             try element.remove()
         } else if tag == "form" {
             // Some sites wrap the whole page in one.
@@ -256,14 +323,13 @@ private func isNoise(_ element: Element) throws -> Bool {
         return try !isInside(element) { try $0.tagName() == "article" || $0.iS(mainSelector) }
     }
     // A heading's id is made from its words, and code is marked up with names such as "comment".
-    if try element.iS(headingSelector) || isInside(element, { ["code", "pre"].contains($0.tagName()) }) {
-        return false
-    }
-    return try isNoiseNamed(element)
+    // The name is looked at first, as the way up the page is long.
+    return try isNoiseNamed(element) && !element.iS(headingSelector)
+        && !isInside(element) { ["code", "pre"].contains($0.tagName()) }
 }
 
 private func isNoiseNamed(_ element: Element) throws -> Bool {
-    try !nameTokens(element).isDisjoint(with: noiseNames)
+    try !noiseTokens(element).isDisjoint(with: noiseNames)
 }
 
 // MARK: The article
@@ -348,6 +414,61 @@ private func removeCards(in container: Element, holdsTitle: TitleTest) throws {
             try article.remove()
         }
     }
+}
+
+/// How much text an element holds, in letters and digits, and how much of it is in links.
+private struct Tally {
+    var letters = 0
+    var linked = 0
+    var links = 0
+
+    static func += (sum: inout Tally, other: Tally) {
+        sum.letters += other.letters
+        sum.linked += other.linked
+        sum.links += other.links
+    }
+}
+
+/// Takes out the menus, language lists, category boxes and the like that are set among the text:
+/// lists and blocks of several links with next to nothing else. Where that would leave only
+/// headings, as on a page of contents, they are what there is to read and stay.
+private func removeLinkBlocks(in container: Element, holdsTitle: TitleTest) throws {
+    var tallies: [ObjectIdentifier: Tally] = [:]
+    /// Counted once from the bottom up, as asking each block for its text is slow on a deep page.
+    func count(_ node: Node) -> Tally {
+        var tally = Tally()
+        if let text = node as? TextNode {
+            tally.letters = text.getWholeText().count { $0.isLetter || $0.isNumber }
+        } else if let element = node as? Element {
+            for child in element.getChildNodes() { tally += count(child) }
+            if element.tagName() == "a" {
+                tally.linked = tally.letters
+                tally.links += 1
+            }
+            tallies[ObjectIdentifier(element)] = tally
+        }
+        return tally
+    }
+    let all = count(container)
+
+    var blocks: [Element] = []
+    var found: Set<ObjectIdentifier> = []
+    var left = all.letters
+    for block in try container.select("div, dl, ol, ul").array() where block !== container {
+        let tally = tallies[ObjectIdentifier(block)] ?? Tally()
+        guard tally.links >= 3, tally.linked > 0, (tally.letters - tally.linked) * 10 <= tally.letters,
+            !isInside(block, { found.contains(ObjectIdentifier($0)) }), try !holdsTitle(block)
+        else { continue }
+        blocks.append(block)
+        found.insert(ObjectIdentifier(block))
+        left -= tally.letters
+    }
+    for heading in try container.select(headingSelector)
+    where !isInside(heading, { found.contains(ObjectIdentifier($0)) }) {
+        left -= tallies[ObjectIdentifier(heading)]?.letters ?? 0
+    }
+    guard left > 0 else { return }
+    for block in blocks { try block.remove() }
 }
 
 /// Scores blocks by the paragraphs in them: longer ones and those with more punctuation count

@@ -1,6 +1,7 @@
 // Turns a web address into a Book: checks the address, downloads it and reads what comes back.
 import CryptoKit
 import Foundation
+import os
 
 /// The largest download.
 private let maxDownloadSize = 200 * 1024 * 1024
@@ -225,6 +226,8 @@ public func importPage(
     _ url: URL, kept: FetchedResource?, fetcher: any URLFetcher = SessionURLFetcher()
 ) async throws -> (book: Book, downloaded: FetchedResource?) {
     if let kept, let book = try? importFetchedResource(kept, sourceURL: url) { return (book, nil) }
+    // A copy that was given up on part way reads as one that cannot be.
+    try Task.checkCancellation()
     let (book, resource) = try await importURL(url, fetcher: fetcher)
     return (book, resource)
 }
@@ -234,7 +237,7 @@ public func importFetchedResource(_ resource: FetchedResource, sourceURL: URL) t
     guard canonicalURL(sourceURL.absoluteString) != nil else { throw ImportError.invalidURL }
     if resource.data.count > maxDownloadSize { throw ImportError.tooLarge }
     let id = webBookID(for: sourceURL)
-    var name = resource.finalURL.deletingPathExtension().lastPathComponent
+    var name = fileName(of: resource.finalURL)
     if name.isEmpty || name == "/" { name = resource.finalURL.host() ?? sourceURL.absoluteString }
     do {
         switch format(of: resource) {
@@ -246,10 +249,20 @@ public func importFetchedResource(_ resource: FetchedResource, sourceURL: URL) t
         }
     } catch let error as ImportError {
         throw error
+    } catch let error as CancellationError {
+        throw error
     } catch {
         // Whatever SwiftSoup could not make sense of.
         throw ImportError.damaged
     }
+}
+
+/// The last part of an address, without an extension that says what the file is. Another is part
+/// of the name, as in "1512.03385".
+func fileName(of url: URL) -> String {
+    let known = ["epub", "htm", "html", "pdf", "txt", "xhtml"]
+    return known.contains(url.pathExtension.lowercased())
+        ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
 }
 
 private enum WebFormat {
@@ -292,17 +305,45 @@ private func looksLikeHTML(_ data: Data) -> Bool {
 
 private func webPage(_ resource: FetchedResource, id: String) throws -> Book {
     if resource.data.count > maxTextFileSize { throw ImportError.tooLarge }
-    let html = decodeText(resource.data, charset: resource.textEncodingName)
-    let article = try extractArticle(html: html, url: resource.finalURL)
-    let (chapters, toc) = articleContents(
-        title: article.title, paragraphs: article.paragraphs, headings: article.headings)
-    return Book(id: id, title: article.title, chapters: chapters, toc: toc)
+    return try onDeepStack { checkCancelled in
+        let html = decodeWebText(resource.data, charset: resource.textEncodingName)
+        let article = try extractArticle(
+            html: html, url: resource.finalURL, checkCancelled: checkCancelled)
+        try checkCancelled()
+        let (chapters, toc) = articleContents(
+            title: article.title, paragraphs: article.paragraphs, headings: article.headings)
+        return Book(id: id, title: article.title, chapters: chapters, toc: toc)
+    }
+}
+
+/// Runs `work` on a thread with room to walk a deeply nested page, which the small stack of a
+/// task's thread does not have. The caller waits, and passes on the cancelling of its task.
+private func onDeepStack(
+    _ work: @escaping @Sendable (_ checkCancelled: () throws -> Void) throws -> Book
+) throws -> Book {
+    let cancelled = OSAllocatedUnfairLock(initialState: Task.isCancelled)
+    let outcome = OSAllocatedUnfairLock<Result<Book, any Error>?>(initialState: nil)
+    let done = DispatchSemaphore(value: 0)
+    let thread = Thread {
+        let result = Result {
+            try work { if cancelled.withLock({ $0 }) { throw CancellationError() } }
+        }
+        outcome.withLock { $0 = result }
+        done.signal()
+    }
+    thread.stackSize = 8 * 1024 * 1024
+    thread.qualityOfService = Thread.current.qualityOfService
+    thread.start()
+    while done.wait(timeout: .now() + 0.05) == .timedOut {
+        if Task.isCancelled { cancelled.withLock { $0 = true } }
+    }
+    return try outcome.withLock { $0! }.get()
 }
 
 /// Blank lines part the paragraphs; the breaks within one are only where its lines were wrapped.
 private func plainText(_ resource: FetchedResource, title: String, id: String) throws -> Book {
     if resource.data.count > maxTextFileSize { throw ImportError.tooLarge }
-    let lines = decodeText(resource.data, charset: resource.textEncodingName)
+    let lines = decodeWebText(resource.data, charset: resource.textEncodingName)
         .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
     let paragraphs = lines.split(separator: "").map { Paragraph(text: $0.joined(separator: " ")) }

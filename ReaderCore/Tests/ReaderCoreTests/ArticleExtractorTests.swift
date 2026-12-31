@@ -223,6 +223,102 @@ struct ArticleExtractorTests {
         #expect(throws: ImportError.noReadableText) { try extract(page(body)) }
     }
 
+    @Test(arguments: [
+        #"<section id="cookies"><h2>Cookies</h2><p>Kept.</p></section>"#,
+        #"<section id="related-work"><h2>Earlier studies</h2><p>Kept.</p></section>"#,
+        #"<div class="section" id="comments"><h2>Comments</h2><p>Kept.</p></div>"#,
+        ##"<div id="related-work"><h2>2.1 Related work<a href="#related-work">¶</a></h2><p>Kept.</p></div>"##,
+        #"<div id="sharing"><h3>Sharing</h3><p>Kept.</p></div>"#,
+    ])
+    func aSectionNamedByItsHeadingIsKept(section: String) throws {
+        let texts = try extract(page("<article><p>\(long)</p>\(section)</article>")).texts
+        #expect(texts.count == 3)
+        #expect(texts.last == "Kept.")
+    }
+
+    @Test(arguments: [
+        #"<div id="comments"><h3>Comments</h3><p>Reply.</p></div>"#,
+        #"<div id="sidebar"><h3>More from us</h3><p>Reply.</p></div>"#,
+        #"<section class="related" id="x"><h3>x</h3><p>Reply.</p></section>"#,
+    ])
+    func aBlockNamedAsNoiseIsStillStripped(block: String) throws {
+        #expect(try extract(page("<article><p>\(long)</p>\(block)</article>")).texts == [long])
+    }
+
+    private func links(_ names: [String]) -> String {
+        "<ul>" + names.map { "<li><a href=\"/x\">\($0)</a></li>" }.joined() + "</ul>"
+    }
+
+    @Test func listsOfNothingButLinksAreLeftOut() throws {
+        let languages = links(
+            Array(repeating: ["Afrikaans", "Deutsch", "Español", "Français"], count: 3).flatMap { $0 })
+        let html = page(
+            """
+            <main><h1>A Page</h1><div><span>4 languages</span>\(languages)</div><p>\(long)</p>
+            <div id="catlinks"><a href="/c">Categories</a>: \(links(["Towers", "Lights", "Coasts"]))</div></main>
+            """)
+        #expect(try extract(html).texts == [long])
+    }
+
+    @Test func linksWithDescriptionsAndAFewLinksStay() throws {
+        let described = (1...3).map {
+            "<li><a href=\"/\($0)\">Part \($0)</a>, which tells of its own matter</li>"
+        }
+        let html = page(
+            "<article><p>\(long)</p><ul>\(described.joined())</ul>\(links(["One", "Two"]))</article>")
+        #expect(try extract(html).texts.count == 6)
+    }
+
+    @Test func aPageOfContentsKeepsItsLinks() throws {
+        let html = page("<main><h1>A Page</h1><h2>Guides</h2>\(links(["Install", "Use", "Remove"]))</main>")
+        #expect(try extract(html).texts == ["Guides", "Install", "Use", "Remove"])
+    }
+
+    @Test func aPageLaidOutWithTablesIsRead() throws {
+        let html = page(
+            "<table><tr><td><img src=\"nav.gif\"></td><td>\(long)<br><br>\(long)</td></tr></table>")
+        #expect(try extract(html).texts.filter { $0 == long }.count == 2)
+    }
+
+    @Test func aDataTableBesideTextIsStillLeftOut() throws {
+        let html = page("<article><p>\(long)</p><table><tr><td>1984</td></tr></table></article>")
+        #expect(try extract(html).texts == [long])
+    }
+
+    @Test(arguments: [
+        ("A Page - Wikipedia", "A Page"), ("A Page - HTTP | MDN", "A Page"), ("a page :: Docs", "A Page"),
+        ("A Page: a study", "A Page: a study"), ("A Page-turner", "A Page-turner"),
+    ])
+    func theHeadingStandsForATitleThatOnlyAddsToIt(written: String, title: String) throws {
+        let html = page(
+            "<article><h1>A Page</h1><p>\(long)</p></article>",
+            head: "<meta property=\"og:title\" content=\"\(written)\">")
+        #expect(try extract(html).title == title)
+    }
+
+    @Test(arguments: ["¶", "#", "§"])
+    func aHeadingsPermalinkIsDropped(mark: String) throws {
+        let html = page(
+            "<article><p>\(long)</p><h2>One <a href=\"/one\">\(mark)</a></h2><p>Text.</p></article>")
+        #expect(try extract(html).texts == [long, "One", "Text."])
+    }
+
+    @Test(arguments: [
+        ("https://a.com/pdf/1512.03385", "a.com/1512.03385"), ("https://a.com/notes.HTML", "a.com/notes"),
+    ])
+    func onlyAKnownExtensionIsDroppedFromANameTakenFromTheAddress(address: String, title: String) throws {
+        #expect(try extract(page("<p>\(long)</p>", head: ""), at: address).title == title)
+    }
+
+    @Test func aDeeplyNestedPageIsReadOnASmallStack() async throws {
+        let html = page(String(repeating: "<div>", count: 500) + "<p>\(long)</p>")
+        let url = URL(string: "https://example.com/")!
+        let resource = FetchedResource(
+            data: Data(html.utf8), finalURL: url, mimeType: "text/html", textEncodingName: nil)
+        let book = try await Task.detached { try importFetchedResource(resource, sourceURL: url) }.value
+        #expect(book.chapters.flatMap(\.paragraphs).map(\.text) == [long])
+    }
+
     /// SwiftSoup's own limit, which also keeps the walk over the page from overflowing the stack.
     @Test func aPageNestedDeeperThanABrowserAllowsIsRefused() {
         let html = page(String(repeating: "<div>", count: 2000) + long)
