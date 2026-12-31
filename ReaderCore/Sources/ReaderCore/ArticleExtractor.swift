@@ -21,9 +21,15 @@ func extractArticle(html: String, url: URL) throws -> (
     // The title is often in what is about to be stripped.
     let title = try pageTitle(document) ?? addressTitle(url)
     guard let body = document.body() else { throw ImportError.noReadableText }
-    try strip(body)
-    let container = try mainContent(body)
-    try removeCards(in: container)
+    let heading = try body.select("h1").first()
+    func holdsTitle(_ element: Element) throws -> Bool {
+        try element.select(headingSelector).contains {
+            try $0 === heading || comparable($0.text()) == comparable(title)
+        }
+    }
+    try strip(body, heading: heading, holdsTitle: holdsTitle)
+    let container = try mainContent(body, holdsTitle: holdsTitle)
+    try removeCards(in: container, holdsTitle: holdsTitle)
 
     // An id on each heading tells where it starts, as one can come out as several paragraphs.
     let marker = "reader-heading-"
@@ -153,11 +159,11 @@ private let controlTags: Set<String> = ["button", "iframe", "input", "noscript",
 private let strippedRoles: Set<String> = ["banner", "complementary", "contentinfo", "navigation"]
 private let noiseNames: Set<String> = [
     "ad", "ads", "advert", "advertisement", "breadcrumb", "breadcrumbs", "comment", "comments",
-    "cookie", "cookies", "newsletter", "promo", "related", "share", "sharing", "sidebar", "social",
+    "cookie", "cookies", "disqus", "newsletter", "promo", "related", "share", "sharing", "sidebar", "social",
     "subscribe",
 ]
-/// Classes and ids of a comment section, which can well be longer than what it is about.
-private let commentSections = "#comments, .comment, .comments, .comment-list, .comments-area"
+/// Names of a comment thread, which can well be longer than what it is about.
+private let commentNames: Set<String> = ["comment", "comments", "disqus"]
 private let headingSelector = "h1, h2, h3, h4, h5, h6"
 private let mainSelector = "main, [role=main]"
 
@@ -178,17 +184,20 @@ private func isInside(_ element: Element, _ test: (Element) throws -> Bool) reth
     return false
 }
 
-private func strip(_ body: Element) throws {
+/// Whether an element holds the page's first `h1`, or a heading that says its title.
+private typealias TitleTest = (Element) throws -> Bool
+
+private func strip(_ body: Element, heading: Element?, holdsTitle: TitleTest) throws {
     let pageLength = try body.text().count
 
     // What holds the article stays, whatever it is called. An article among the comments or the
     // related links is not it.
     let articles = try body.select("article").array().filter { article in
-        try !isNoiseNamed(article)
+        try (!isNoiseNamed(article) || holdsTitle(article))
             && !isInside(article) { outer in
                 try outer !== body && outer.tagName() != "html"
                     && (["aside", "footer", "nav"].contains(outer.tagName())
-                        || !nameTokens(outer).isDisjoint(with: ["comment", "comments", "related"]))
+                        || !nameTokens(outer).isDisjoint(with: commentNames.union(["related"])))
             }
     }
     var keep: [Element] = try body.select(mainSelector).array()
@@ -205,11 +214,16 @@ private func strip(_ body: Element) throws {
     for element in try body.getAllElements().array() where element !== body {
         guard try isNoise(element) else { continue }
         let tag = element.tagName()
-        let mayWrapThePage = try !controlTags.contains(tag) && !element.iS(commentSections)
-        let isKept =
-            try holders.contains(ObjectIdentifier(element))
-            || (tag == "article" && !element.hasClass("comment"))
-            || (mayWrapThePage && element.text().count * 2 > pageLength)
+        // A comment thread is kept only for what it holds, never for how long it is.
+        let isThread = try tag != "article" && !nameTokens(element).isDisjoint(with: commentNames)
+        var isKept = holders.contains(ObjectIdentifier(element))
+        if !isKept && isThread {
+            isKept = heading.map { isInside($0) { $0 === element } } ?? false
+        } else if !isKept {
+            isKept =
+                try (tag == "article" && !element.hasClass("comment"))
+                || (!controlTags.contains(tag) && element.text().count * 2 > pageLength)
+        }
         if !isKept {
             try element.remove()
         } else if tag == "form" {
@@ -256,31 +270,72 @@ private func longest(_ elements: [Element]) throws -> (element: Element, length:
     try elements.map { (element: $0, length: try proseLength($0)) }.max { $0.length < $1.length }
 }
 
-/// The `article` with the most text, or `main` where that holds more than twice as much, as it
-/// does around a list of teasers. Either must hold a good part of the page's text, or it is only
-/// a card beside a story set in plain blocks, and the block that scores best is taken.
-private func mainContent(_ body: Element) throws -> Element {
+/// The `article` or `main` that says the title, however small a part of the page it is. Else
+/// the `article` with the most text, or `main` where that holds more than twice as much, as it
+/// does around a list of teasers: either must hold a good part of the page's text, or it is only
+/// a card beside a story set in plain blocks. Else the entries of a list, or the block that
+/// scores best.
+private func mainContent(_ body: Element, holdsTitle: TitleTest) throws -> Element {
     let pageLength = try proseLength(body)
     func isEnough(_ length: Int) -> Bool {
         length >= minArticleLength && Double(length) >= Double(pageLength) * minShare
     }
-    let articles = try body.select("article").array().filter { try !isNoiseNamed($0) }
+    let all = try body.select("article").array()
+    let articles = try all.filter { try !isNoiseNamed($0) || holdsTitle($0) }
+    let mains = try body.select(mainSelector).array()
+
+    // Where several articles have a top heading, they are a list and none of them is the story.
+    if try all.filter({ try !$0.select("h1").isEmpty() }).count <= 1,
+        let titled = try longest(articles.filter(holdsTitle)), titled.length >= minArticleLength
+    {
+        return titled.element
+    }
     let article = try longest(articles)
-    let main = try longest(body.select(mainSelector).array())
+    let main = try longest(mains)
     if let article, isEnough(article.length) {
         if let main, main.length > article.length * 2 { return main.element }
         return article.element
     }
-    if let main, isEnough(main.length) { return main.element }
-    return try bestBlock(body)
+    if let main, try isEnough(main.length) || main.length >= minArticleLength && holdsTitle(main.element) {
+        return main.element
+    }
+    return try entryList(body, articles) ?? bestBlock(body)
+}
+
+/// The element around several articles, where they are all the page has to say, as in a live
+/// blog: nil if a block outside them holds a story of its own.
+private func entryList(_ body: Element, _ articles: [Element]) throws -> Element? {
+    let entries = try articles.filter { article in
+        try !isInside(article) { $0.tagName() == "article" } && proseLength(article) > 0
+    }
+    guard entries.count > 1 else { return nil }
+
+    for block in try [body] + body.select("div, section").array() {
+        if block.tagName() == "article" || isInside(block, { $0.tagName() == "article" }) { continue }
+        // Around articles, only the block's own paragraphs are outside them.
+        let outside =
+            try block.select("article").isEmpty()
+            ? proseLength(block)
+            : block.children().array().filter { ["p", "pre"].contains($0.tagName()) }
+                .reduce(0) { try $0 + proseLength($1) }
+        if outside >= minArticleLength { return nil }
+    }
+
+    var shared = entries[0].parent()
+    while let element = shared, element !== body,
+        !entries.allSatisfy({ entry in isInside(entry) { $0 === element } })
+    {
+        shared = element.parent()
+    }
+    return shared
 }
 
 /// Takes out the teasers and the like that are set as articles among the text.
-private func removeCards(in container: Element) throws {
+private func removeCards(in container: Element, holdsTitle: TitleTest) throws {
     let length = try proseLength(container)
     for article in try container.select("article").array() where article !== container {
-        // One with most of the text is the story, whatever it is called.
-        if try isNoiseNamed(article) && proseLength(article) * 2 < length {
+        // One with the title, or with most of the text, is the story, whatever it is called.
+        if try isNoiseNamed(article) && !holdsTitle(article) && proseLength(article) * 2 < length {
             try article.remove()
         }
     }

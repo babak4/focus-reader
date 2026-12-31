@@ -142,6 +142,41 @@ struct ArticleExtractorTests {
         #expect(try extract(html).texts == [long])
     }
 
+    @Test(
+        arguments: [
+            "comments-section", "post-comments", "disqus_thread", "discussion", "responses",
+        ], [#"<article>"#, #"<article class="post tag-social">"#])
+    func aShortStoryIsNotReplacedByTheRepliesToIt(name: String, opening: String) throws {
+        let reply = "<div><p>\(long) \(long)</p></div>"
+        let thread = "<div class=\"\(name)\">\(String(repeating: reply, count: 6))</div>"
+        let story = "\(opening)<h1>A Page</h1><p>\(long)</p></article>"
+        #expect(try extract(page(story + thread)).texts == [long])
+        #expect(try extract(page("<main>\(story + thread)</main>")).texts == [long])
+    }
+
+    @Test(arguments: ["comments-section", "post-comments", "disqus_thread"])
+    func aCommentThreadIsStrippedHoweverLongItIs(name: String) throws {
+        let reply = "<div><p>\(long) \(long)</p></div>"
+        let thread = "<div id=\"\(name)\">\(String(repeating: reply, count: 6))</div>"
+        let html = page("<div><p>\(long)</p></div>" + thread)
+        #expect(try extract(html).texts == [long])
+    }
+
+    @Test(arguments: ["<main><p>\(long)</p></main>", "<h1>A Page</h1><p>\(long)</p>"])
+    func aWrapperNamedForCommentsThatHoldsTheStoryIsKept(story: String) throws {
+        let texts = try extract(page("<div class=\"has-comments\">\(story)</div>")).texts
+        #expect(texts == [long])
+    }
+
+    @Test(arguments: [0, 1])
+    func aListOfEntriesWithoutAMainElementIsReadTogether(wrapped: Int) throws {
+        let entries = (1...8).map { "<article><h2>Entry \($0)</h2><p>\(long)</p></article>" }.joined()
+        let list = wrapped == 1 ? "<div>\(entries)</div>" : entries
+        let texts = try extract(page("<h1>Live</h1><div><p>As it happens.</p></div>" + list)).texts
+        #expect(texts.filter { $0 == long }.count == 8)
+        #expect(texts.contains("Entry 8"))
+    }
+
     @Test(arguments: ["form", "div class=\"has-sidebar\"", "div aria-hidden=\"true\""])
     func aWrapperAroundTheWholePageIsNotStripped(tag: String) throws {
         let name = tag.prefix { $0 != " " }
