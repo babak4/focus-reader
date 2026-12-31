@@ -3,7 +3,8 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 Focus Reader is a Mac reader for EPUB books, PDFs and web pages. [README.md](README.md) covers requirements
-and use, and the [design spec](docs/superpowers/specs/2026-12-30-focus-reader-design.md) what the app should
+and use, and the [design spec](docs/superpowers/specs/2026-12-30-focus-reader-design.md), written before PDFs and web pages,
+what the app should
 do, and why.
 
 ## Commands
@@ -56,10 +57,22 @@ Not to be simplified away:
   that a changed page or redirect does not lose the place.
 - Running heads (`strippingFurniture`) are first or last lines, compared without digits, that recur on much
   of a PDF or on pages close together. A line at heading size is never one, nor is a heading the outline
-  names on the page it leads to.
+  names on the page it leads to. It looks again at what it uncovers, up to 4 lines an edge, and from then on
+  only the very same words count, as does a label that is nearly all number at the first look.
+- A PDF heading is 1.25 times the body size, or 1.1 times and all bold or named like a section
+  (`isSectionName`): PDFKit's stand-ins for embedded fonts, LaTeX's among them, are never bold.
+- Lines at right angles to most of their page are dropped (arXiv stamps). PDFKit can join such a stamp to a
+  line of the text, so `readLines` splits a far too tall line by place.
+- PDFKit can crash when two threads set out pages at once, so `importPDF` takes a lock for each page.
 - `ArticleExtractor.mainContent` picks the article in a fixed order: within a `main` with enough text, its
   titled `article`, else one with most of its text, else all of it; without such a `main`, the titled
   `article`, a long enough one, a list of entries, then the best-scoring block.
+- The id of a section, or one that says what its heading says, does not mark it as noise (`noiseTokens`):
+  `<section id="cookies">` is part of the article.
+- Blocks of links with next to nothing else are dropped (language lists, categories), unless only headings
+  would be left. A page that yields no words is read again with its tables as blocks.
+- Web pages are parsed on a thread with an 8 MB stack: a task's overflows a few hundred elements deep.
+- Web text is decoded by `decodeWebText`, not the EPUB's `decodeText`.
 - `project.yml` turns App Transport Security off (`NSAllowsArbitraryLoads`), for `http` addresses.
 - `OpenURLSheet` asks the system whether the clipboard looks like an address (`detectedPatterns`) before
   reading it, or macOS shows its paste alert.

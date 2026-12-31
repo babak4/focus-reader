@@ -8,11 +8,12 @@ with the voices that come with macOS, or with the Kokoro neural voices if you in
 It opens:
 
 - DRM-free EPUB 2 and EPUB 3 books.
-- PDFs that hold text. Page numbers and running heads are dropped.
+- PDFs that hold text. Page numbers, running heads and feet, and text printed sideways in a margin
+  are left out where the app can tell them apart.
 - Web pages: the article on a page, or a link straight to a PDF, an EPUB or a text file.
 
-In EPUB books and web pages, pictures are noted and tables and footnotes are left out. English
-only.
+In EPUB books and web pages, pictures are noted and tables and footnotes are left out. On web
+pages, comment threads, menus and lists of nothing but links are left out too. English only.
 
 It cannot read scanned PDFs that are only pictures of pages (there is no OCR), password-protected
 PDFs, or web pages that need JavaScript, a login or a subscription to show their text.
