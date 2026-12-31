@@ -18,7 +18,9 @@ private let startingWords = 3
         case screen, system
     }
 
-    public private(set) var position: Position
+    public private(set) var position: Position {
+        didSet { if position != oldValue { onMove?(position) } }
+    }
     public private(set) var state = State.paused {
         didSet { if state != oldValue { onAwakeChange?(awake) } }
     }
@@ -42,6 +44,8 @@ private let startingWords = 3
     public var onPlaceShouldSave: ((Position) -> Void)?
     /// Called when what is to be kept awake may have changed; nil is nothing.
     public var onAwakeChange: ((Awake?) -> Void)?
+    /// Called with each new place.
+    public var onMove: ((Position) -> Void)?
 
     private let book: Book
     private let navigator: Navigator

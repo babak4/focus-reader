@@ -61,6 +61,18 @@ struct ClaudeMessagesTests {
                 """)
     }
 
+    @Test func aNewProcessIsSentAPassageItWasNotToldOf() {
+        let earlier = [AskTurn(passage: "Old.", question: "Who?", answer: "Mole.")]
+        let message = askMessage("Why?", passage: "New.", after: "New.", earlier: earlier)
+        #expect(message.hasSuffix("Now answer this:\n\n<passage>\nNew.\n</passage>\n\nQuestion: Why?"))
+    }
+
+    @Test func aNewProcessIsNotToldTheLastPassageTwice() {
+        let earlier = [AskTurn(passage: "Text.", question: "Who?", answer: "Mole.")]
+        let message = askMessage("Why?", passage: "Text.", after: nil, earlier: earlier)
+        #expect(message.hasSuffix("Now answer this:\n\nQuestion: Why?"))
+    }
+
     @Test func aRequestIsOneLineWhateverIsTyped() throws {
         let line = try claudeRequestLine("a \"b\"\nc é")
         #expect(line.filter { $0 == 0x0A }.count == 1 && line.last == 0x0A)
@@ -130,6 +142,21 @@ struct ClaudeMessagesTests {
         let result = #"{"type":"result","is_error":true,"api_error_status":429,"result":"x"}"#
         let resets = Date(timeIntervalSince1970: 1_798_757_400)
         #expect(events(rejected, result) == [[], [.failed(.limit(resets: resets))]])
+    }
+
+    @Test func a429AloneIsTheLimit() {
+        #expect(failure(#""api_error_status":429"#) == [.failed(.limit(resets: nil))])
+    }
+
+    @Test func aRejectedRateEventAloneIsTheLimit() {
+        let result = #"{"type":"result","is_error":true,"api_error_status":500,"result":"x"}"#
+        let resets = Date(timeIntervalSince1970: 1_798_757_400)
+        #expect(events(rejected, result) == [[], [.failed(.limit(resets: resets))]])
+    }
+
+    @Test func aRejectionIsForgottenWithItsAnswer() {
+        let result = #"{"type":"result","is_error":true,"api_error_status":500,"result":"x"}"#
+        #expect(events(rejected, goodResult, result)[2] == [.failed(.other)])
     }
 
     @Test func anAllowedRateEventIsNotAFailure() {

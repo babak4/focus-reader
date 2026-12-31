@@ -44,14 +44,15 @@ struct AskTurn: Equatable {
     let passage, question, answer: String
 }
 
-/// The message that asks `question`. The passage goes with it unless it is the one already `sent`.
-/// `earlier` is what was said to a process that is gone, for the new one to be told.
+/// The message that asks `question`. `earlier` is what was said to a process that is gone, for the
+/// new one to be told. The passage goes with the question unless the process already has it: the
+/// last one of `earlier`, or with nothing retold the one already `sent`.
 func askMessage(_ question: String, passage: String, after sent: String?, earlier: [AskTurn]) -> String {
     func asking(_ question: String, about passage: String, after sent: String?) -> String {
         let line = "Question: \(question)"
         return passage == sent ? line : "<passage>\n\(passage)\n</passage>\n\n\(line)"
     }
-    let asked = asking(question, about: passage, after: sent)
+    let asked = asking(question, about: passage, after: earlier.last?.passage ?? sent)
     guard !earlier.isEmpty else { return asked }
     var parts = ["The discussion so far:"]
     var told: String?

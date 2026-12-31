@@ -82,6 +82,17 @@ private let longBook = Book(
 }
 
 @MainActor struct ReaderSessionTests {
+    @Test func itSaysWhenThePlaceMoves() {
+        let rig = Rig()
+        var places: [Position] = []
+        rig.session.onMove = { places.append($0) }
+
+        rig.session.sentenceForward()
+        rig.session.pause()
+
+        #expect(places == [at(0, 0, 3)])
+    }
+
     @Test func itOpensPausedAtTheStartOfTheSavedSentence() {
         let rig = Rig(at: at(0, 0, 4))
 
