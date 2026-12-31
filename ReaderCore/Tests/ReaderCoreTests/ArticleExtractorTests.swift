@@ -114,6 +114,34 @@ struct ArticleExtractorTests {
         #expect(try extract(html).texts == [long, long, long])
     }
 
+    @Test(arguments: [
+        "", #" class="related""#, #" class="promo card""#, #" id="sidebarTeaser""#,
+    ])
+    func teaserCardsBesideAStoryInABlockAreNotReadInItsPlace(name: String) throws {
+        let card = "<article\(name)><p>\(long)</p></article>"
+        let story = [long + " One.", long + " Two.", long + " Three."]
+        let block = "<div>\(story.map { "<p>\($0)</p>" }.joined())</div>"
+        for cards in [card, String(repeating: card, count: 6)] {
+            #expect(try extract(page(block + cards)).texts == story)
+            #expect(try extract(page(block + "<div>\(cards)</div>")).texts == story)
+        }
+    }
+
+    @Test func aStoryOfOneParagraphIsNotOutscoredByTheCardsTogether() throws {
+        let card = "<article><p>\(long)</p></article>"
+        let story = "\(long) \(long)"
+        let html = page("<div><p>\(story)</p></div><div>\(String(repeating: card, count: 8))</div>")
+        #expect(try extract(html).texts == [story])
+    }
+
+    @Test(arguments: [#"id="comments""#, #"class="comments""#, #"class="post-comments""#])
+    func aShortArticleWithLongCommentsIsStillChosen(name: String) throws {
+        let comment = "<article class=\"comment\"><p>\(long) \(long)</p></article>"
+        let html = page(
+            "<article><p>\(long)</p></article><div \(name)>\(String(repeating: comment, count: 5))</div>")
+        #expect(try extract(html).texts == [long])
+    }
+
     @Test(arguments: ["form", "div class=\"has-sidebar\"", "div aria-hidden=\"true\""])
     func aWrapperAroundTheWholePageIsNotStripped(tag: String) throws {
         let name = tag.prefix { $0 != " " }

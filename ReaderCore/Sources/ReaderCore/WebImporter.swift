@@ -64,7 +64,7 @@ private func encodingAfterHost(_ text: String) -> String {
     guard let scheme = text.range(of: "://"),
         let start = text[scheme.upperBound...].firstIndex(where: { "/?#".contains($0) })
     else { return text }
-    var allowed = CharacterSet(charactersIn: "!$&'()*+,-./:;=?@_~%#[]")
+    var allowed = CharacterSet(charactersIn: "!$&'()*+,-./:;=?@_~%#")
     allowed.insert(charactersIn: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
     let rest = String(text[start...])
     return text[..<start] + (rest.addingPercentEncoding(withAllowedCharacters: allowed) ?? rest)
@@ -241,9 +241,12 @@ private enum WebFormat {
 private func format(of resource: FetchedResource) -> WebFormat? {
     let data = resource.data
     let isArchive = data.starts(with: Data("PK".utf8))
-    // An archive can hold a PDF near its start.
-    if !isArchive && hasPDFHeader(data) { return .pdf }
     let type = resource.mimeType?.prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased()
+    // A page or a text file may mention the header near its top, so there it must come first.
+    let isText = ["text/html", "application/xhtml+xml", "text/plain"].contains(type)
+    // An archive can hold a PDF near its start.
+    let isPDF = isText ? data.starts(with: Data("%PDF-".utf8)) : !isArchive && hasPDFHeader(data)
+    if isPDF { return .pdf }
     switch type {
     case "application/pdf": return .pdf
     case "application/epub+zip": return .epub

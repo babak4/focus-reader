@@ -41,6 +41,10 @@ struct WebAddressTests {
         ("https://a.com/p?utm_medium=x", "https://a.com/p"),
         ("https://a.com/é?q=a%20b", "https://a.com/%C3%A9?q=a%20b"),
         ("bücher.example/x", "https://xn--bcher-kva.example/x"),
+        ("https://a.com/p?a[]=%20&b=%C3%A9", "https://a.com/p?a%5B%5D=%20&b=%C3%A9"),
+        ("https://a.com/%C3%A9[1]?q=[%20]", "https://a.com/%C3%A9%5B1%5D?q=%5B%20%5D"),
+        ("https://[::1]:8080/a[]?x=%20", "https://[::1]:8080/a%5B%5D?x=%20"),
+        ("[::1]/x", "https://[::1]/x"),
     ])
     func anAddressIsWrittenOneWay(input: String, address: String) {
         #expect(normalizeWebURL(input)?.absoluteString == address)
@@ -92,6 +96,12 @@ struct WebImporterTests {
         let book = try imported(resource(data, type))
         #expect(text(book) == [words])
         #expect(book.id == webBookID(for: source))
+    }
+
+    @Test(arguments: ["text/html", "text/plain", "application/xhtml+xml"])
+    func aPageThatMentionsThePDFHeaderIsNotAPDF(type: String) throws {
+        let data = Data("<!DOCTYPE html><title>Page</title><p>A file opens with %PDF-1.7 first.</p>".utf8)
+        #expect(text(try imported(resource(data, type))).joined().contains("%PDF-1.7"))
     }
 
     @Test func theAddressSettlesAGenericType() throws {

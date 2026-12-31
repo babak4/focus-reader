@@ -7,6 +7,8 @@ typealias ArticleHeading = (index: Int, title: String, level: Int)
 
 /// How much text outside links makes an `article` or `main` element the article without scoring.
 private let minArticleLength = 200
+/// How much of the page's text outside links such an element must hold.
+private let minShare = 0.4
 /// The score below which no block is believed to be the article.
 private let minScore = 5.0
 
@@ -21,6 +23,7 @@ func extractArticle(html: String, url: URL) throws -> (
     guard let body = document.body() else { throw ImportError.noReadableText }
     try strip(body)
     let container = try mainContent(body)
+    try removeCards(in: container)
 
     // An id on each heading tells where it starts, as one can come out as several paragraphs.
     let marker = "reader-heading-"
@@ -181,7 +184,7 @@ private func strip(_ body: Element) throws {
     // What holds the article stays, whatever it is called. An article among the comments or the
     // related links is not it.
     let articles = try body.select("article").array().filter { article in
-        try !article.hasClass("comment")
+        try !isNoiseNamed(article)
             && !isInside(article) { outer in
                 try outer !== body && outer.tagName() != "html"
                     && (["aside", "footer", "nav"].contains(outer.tagName())
@@ -231,7 +234,11 @@ private func isNoise(_ element: Element) throws -> Bool {
     if try element.iS(headingSelector) || isInside(element, { ["code", "pre"].contains($0.tagName()) }) {
         return false
     }
-    return try !nameTokens(element).isDisjoint(with: noiseNames)
+    return try isNoiseNamed(element)
+}
+
+private func isNoiseNamed(_ element: Element) throws -> Bool {
+    try !nameTokens(element).isDisjoint(with: noiseNames)
 }
 
 // MARK: The article
@@ -250,20 +257,38 @@ private func longest(_ elements: [Element]) throws -> (element: Element, length:
 }
 
 /// The `article` with the most text, or `main` where that holds more than twice as much, as it
-/// does around a list of teasers. Without either, the block that scores best.
+/// does around a list of teasers. Either must hold a good part of the page's text, or it is only
+/// a card beside a story set in plain blocks, and the block that scores best is taken.
 private func mainContent(_ body: Element) throws -> Element {
-    let article = try longest(body.select("article").array())
+    let pageLength = try proseLength(body)
+    func isEnough(_ length: Int) -> Bool {
+        length >= minArticleLength && Double(length) >= Double(pageLength) * minShare
+    }
+    let articles = try body.select("article").array().filter { try !isNoiseNamed($0) }
+    let article = try longest(articles)
     let main = try longest(body.select(mainSelector).array())
-    if let article, article.length >= minArticleLength {
+    if let article, isEnough(article.length) {
         if let main, main.length > article.length * 2 { return main.element }
         return article.element
     }
-    if let main, main.length >= minArticleLength { return main.element }
+    if let main, isEnough(main.length) { return main.element }
     return try bestBlock(body)
 }
 
+/// Takes out the teasers and the like that are set as articles among the text.
+private func removeCards(in container: Element) throws {
+    let length = try proseLength(container)
+    for article in try container.select("article").array() where article !== container {
+        // One with most of the text is the story, whatever it is called.
+        if try isNoiseNamed(article) && proseLength(article) * 2 < length {
+            try article.remove()
+        }
+    }
+}
+
 /// Scores blocks by the paragraphs in them: longer ones and those with more punctuation count
-/// for more, and links count against.
+/// for more, and links count against. An `article` is complete in itself, so what is in one
+/// counts for nothing around it.
 private func bestBlock(_ body: Element) throws -> Element {
     let blockTags: Set<String> = ["article", "body", "div", "main", "section"]
     /// From the paragraphs close inside each block.
@@ -288,7 +313,7 @@ private func bestBlock(_ body: Element) throws -> Element {
                 scores[id, default: (element, 0)].score += points * share
                 share /= 2
             }
-            if element === body { break }
+            if element === body || element.tagName() == "article" { break }
             next = element.parent()
         }
     }
@@ -308,7 +333,7 @@ private func bestBlock(_ body: Element) throws -> Element {
     let own = totals[ObjectIdentifier(best.element)] ?? 0
     var chosen = best.element
     var inner = best.element
-    while inner !== body, let outer = inner.parent() {
+    while inner !== body && inner.tagName() != "article", let outer = inner.parent() {
         let beside =
             (totals[ObjectIdentifier(outer)] ?? 0) - (totals[ObjectIdentifier(inner)] ?? 0)
         if beside >= own / 4 { chosen = outer }
