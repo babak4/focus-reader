@@ -9,6 +9,8 @@ private let shortPanel: CGFloat = 170
 private let spacing: CGFloat = 8
 private let margin: CGFloat = 10
 private let endOfExchanges = "end"
+/// This near the last line still counts as being at the end.
+private let endSlack: CGFloat = 8
 private let agreementText =
     "Your question and the passage go to Anthropic through Claude Code, with your account's "
     + "email and basic details of this Mac. Questions count towards your Claude plan's limits."
@@ -19,16 +21,19 @@ struct AskPanel: View {
     let style: ReadingStyle
     let maxHeight: CGFloat
 
-    /// The heights of what is above and below the exchanges, and of the exchanges in full.
+    /// The heights of what is above and below the exchanges.
     @State private var headHeight: CGFloat = 0
     @State private var footHeight: CGFloat = 0
-    @State private var talkHeight: CGFloat = 0
 
     var body: some View {
         let palette = style.palette
         VStack(spacing: spacing) {
             header.measured($headHeight)
-            if !discussion.exchanges.isEmpty { exchanges }
+            if !discussion.exchanges.isEmpty {
+                Exchanges(
+                    discussion: discussion, soft: Color(nsColor: palette.soft),
+                    room: maxHeight - headHeight - footHeight - 2 * spacing - 2 * margin)
+            }
             foot.measured($footHeight)
         }
         .frame(maxWidth: widestPanel)
@@ -66,50 +71,6 @@ struct AskPanel: View {
             .foregroundStyle(Color(nsColor: style.palette.soft))
             .help("Close")
             .accessibilityLabel("Close")
-        }
-    }
-
-    /// As tall as what has been said, until the panel is as tall as it may be; then it scrolls,
-    /// and stays at the end as more arrives.
-    private var exchanges: some View {
-        let room = maxHeight - headHeight - footHeight - 2 * spacing - 2 * margin
-        return ScrollViewReader { scroller in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(discussion.exchanges) { row($0) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .measured($talkHeight)
-                .id(endOfExchanges)
-            }
-            .defaultScrollAnchor(.bottom)
-            .frame(height: max(0, min(talkHeight, room)))
-            .onChange(of: talkHeight) { scroller.scrollTo(endOfExchanges, anchor: .bottom) }
-        }
-    }
-
-    private func row(_ exchange: Discussion.Exchange) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("You")
-                .foregroundStyle(Color(nsColor: style.palette.soft))
-                .frame(width: 30, alignment: .leading)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(exchange.question)
-                    .fontWeight(.semibold)
-                    .textSelection(.enabled)
-                if !exchange.answer.isEmpty {
-                    Text(answerText(exchange.answer))
-                        .lineSpacing(2)
-                        .textSelection(.enabled)
-                        .accessibilityLabel("Answer: \(String(answerText(exchange.answer).characters))")
-                } else if exchange.state == .answering {
-                    Text("…")
-                        .foregroundStyle(Color(nsColor: style.palette.soft))
-                        .accessibilityLabel("Waiting for the answer")
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -171,6 +132,95 @@ struct AskPanel: View {
                     .buttonStyle(ReaderButtonStyle(palette: palette, isMain: true))
                     .disabled(!discussion.canAsk)
             }
+        }
+    }
+}
+
+/// What has been said, as tall as that is until it fills its room; then it scrolls. It keeps
+/// to the end as more arrives, unless the reader has scrolled back to an earlier answer.
+private struct Exchanges: View {
+    let discussion: Discussion
+    let soft: Color
+    let room: CGFloat
+
+    /// The height of the exchanges in full.
+    @State private var talkHeight: CGFloat = 0
+    @State private var atEnd = true
+
+    var body: some View {
+        let height = max(0, min(talkHeight, room))
+        ScrollViewReader { scroller in
+            let follow = { if atEnd { scroller.scrollTo(endOfExchanges, anchor: .bottom) } }
+            ScrollView {
+                ExchangeRows(discussion: discussion, soft: soft)
+                    .measured($talkHeight)
+                    .id(endOfExchanges)
+            }
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .frame(height: height)
+            .onScrollGeometryChange(for: Scrolled.self) {
+                Scrolled(
+                    offset: $0.contentOffset.y, talk: $0.contentSize.height,
+                    room: $0.containerSize.height)
+            } action: { old, new in
+                // Only a move with nothing resized is the reader's own, or a scroll to the end.
+                guard old.talk == new.talk, old.room == new.room else { return }
+                atEnd = new.offset + new.room >= new.talk - endSlack
+            }
+            // One just asked is what the reader is looking for.
+            .onChange(of: discussion.exchanges.count) { old, new in
+                if new > old { atEnd = true }
+            }
+            .onChange(of: talkHeight) { follow() }
+            .onChange(of: height) { follow() }
+        }
+    }
+
+    private struct Scrolled: Equatable {
+        let offset, talk, room: CGFloat
+    }
+}
+
+/// Apart from what is around them, so that typing does not build them again.
+private struct ExchangeRows: View {
+    let discussion: Discussion
+    let soft: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(discussion.exchanges) { ExchangeRow(exchange: $0, soft: soft) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct ExchangeRow: View {
+    let exchange: Discussion.Exchange
+    let soft: Color
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("You")
+                .foregroundStyle(soft)
+                .frame(width: 30, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(exchange.question)
+                    .fontWeight(.semibold)
+                    .textSelection(.enabled)
+                if !exchange.answer.isEmpty {
+                    let answer = answerText(exchange.answer)
+                    Text(answer)
+                        .lineSpacing(2)
+                        .textSelection(.enabled)
+                        .accessibilityLabel("Answer: \(String(answer.characters))")
+                } else if exchange.state == .answering {
+                    Text("…")
+                        .foregroundStyle(soft)
+                        .accessibilityLabel("Waiting for the answer")
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

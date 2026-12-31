@@ -32,10 +32,10 @@
     ///   its displays are going to sleep, all without anything of the sort happening;
     ///   `url:open` presents the Open URL sheet, and `reload:first` downloads the first web page
     ///   among the recents again, over the network. Actions are split at `,` and `:`, so none can hold
-    ///   an address. `ask:open` asks for the panel for asking, as ⌘K (`key:cmd-k`) does; `ask:agree` agrees to
-    ///   what is sent, `ask:stop` stops the answer, `ask:sentence` and `ask:paragraph` choose the
-    ///   passage, `ask:fail` has the next question fail as signed out, and any other `ask:Why?` asks
-    ///   that
+    ///   an address. `ask:open` asks for the panel for asking, as ⌘K (`key:cmd-k`) does;
+    ///   `ask:agree` agrees to what is sent, `ask:stop` stops the answer, `ask:sentence` and
+    ///   `ask:paragraph` choose the passage, `ask:fail` has the next question fail as signed out,
+    ///   and any other `ask:Why?` asks that
     /// - `-snapshot /path/out.png`: draw the window into this file and quit
     ///
     /// A run that acts or takes a snapshot has a voice that says nothing, a stand-in for Claude

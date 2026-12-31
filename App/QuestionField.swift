@@ -3,6 +3,7 @@ import AppKit
 import SwiftUI
 
 @MainActor private let questionFont = NSFont.systemFont(ofSize: 14)
+
 struct QuestionField: NSViewRepresentable {
     @Binding var text: String
     let prompt: String
@@ -48,9 +49,18 @@ struct QuestionField: NSViewRepresentable {
     func updateNSView(_ scroller: NSScrollView, context: Context) {
         guard let view = scroller.documentView as? QuestionTextView else { return }
         context.coordinator.field = self
+        let text = text
         // Only a change from outside, or what an input method is composing would be lost.
         if text != context.coordinator.known {
             context.coordinator.known = text
+            // What an input method is composing would otherwise come back over the new text.
+            if view.hasMarkedText() {
+                // Not heard, or ending the composition would hand the old text back.
+                view.delegate = nil
+                view.inputContext?.discardMarkedText()
+                view.unmarkText()
+                view.delegate = context.coordinator
+            }
             view.string = text
             view.undoManager?.removeAllActions()
         }
@@ -66,14 +76,21 @@ struct QuestionField: NSViewRepresentable {
         _ proposal: ProposedViewSize, nsView scroller: NSScrollView, context: Context
     ) -> CGSize? {
         guard let width = proposal.width, width.isFinite,
-            let view = scroller.documentView as? QuestionTextView,
-            let manager = view.layoutManager, let container = view.textContainer
+            let view = scroller.documentView as? QuestionTextView
         else { return nil }
-        view.setFrameSize(NSSize(width: width, height: view.frame.height))
+        // Measured apart from the box, which a width that is only being tried must not resize.
+        let storage = NSTextStorage(string: view.string, attributes: [.font: questionFont])
+        let manager = NSLayoutManager()
+        let room = width - 2 * view.textContainerInset.width
+        let container = NSTextContainer(size: NSSize(width: max(0, room), height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = view.textContainer?.lineFragmentPadding ?? 0
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
         manager.ensureLayout(for: container)
         let line = manager.defaultLineHeight(for: questionFont)
-        let text = min(max(manager.usedRect(for: container).height, line), line * CGFloat(maxLines))
-        return CGSize(width: width, height: ceil(text))
+        let used = min(max(manager.usedRect(for: container).height, line), line * CGFloat(maxLines))
+        // The storage owns the layout, and must outlive the measuring.
+        return withExtendedLifetime(storage) { CGSize(width: width, height: ceil(used)) }
     }
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
