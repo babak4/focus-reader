@@ -10,7 +10,8 @@ private enum Format {
 public func importDocument(at url: URL) throws -> Book {
     switch try format(of: url) {
     case .epub: try importEPUB(at: url)
-    case .pdf, nil: throw ImportError.unsupportedFormat
+    case .pdf: try importPDF(at: url)
+    case nil: throw ImportError.unsupportedFormat
     }
 }
 
@@ -19,9 +20,10 @@ public func importDocument(at url: URL) throws -> Book {
 private func format(of url: URL) throws -> Format? {
     let file = try FileHandle(forReadingFrom: url)
     defer { try? file.close() }
-    let head = try file.read(upToCount: 5) ?? Data()
-    if head.starts(with: Data("%PDF-".utf8)) { return .pdf }
+    let head = try file.read(upToCount: 1024) ?? Data()
+    // An archive can hold a PDF near its start, so its own mark is looked for first.
     if head.starts(with: Data("PK".utf8)) { return .epub }
+    if hasPDFHeader(head) { return .pdf }
     return switch url.pathExtension.lowercased() {
     case "epub": .epub
     case "pdf": .pdf

@@ -24,13 +24,21 @@ struct DocumentImporterTests {
     }
 
     @Test(arguments: ["pdf", "epub", "txt"])
-    func aPDFIsNotYetSupportedWhateverItIsCalled(ext: String) {
-        #expect(throws: ImportError.unsupportedFormat) {
-            try importing(Data("%PDF-1.7".utf8), extension: ext)
-        }
+    func aPDFIsKnownByItsContentsWhateverItIsCalled(ext: String) throws {
+        let data = PDFFixture(pages: [drawnLines(["Words."])], title: "A PDF").data()
+        #expect(try importing(data, extension: ext).title == "A PDF")
+        #expect(try importing(Data("junk\n".utf8) + data, extension: ext).title == "A PDF")
     }
 
-    @Test(arguments: ["txt", "pdf", ""])
+    @Test(arguments: ["pdf", "PDF"])
+    func otherContentsUnderAPDFNameAreNotAPDF(ext: String) {
+        #expect(throws: ImportError.notAPDF) {
+            try importing(Data("Just some text.".utf8), extension: ext)
+        }
+        #expect(throws: ImportError.notAPDF) { try importing(Data(), extension: ext) }
+    }
+
+    @Test(arguments: ["txt", ""])
     func otherFilesAreNotSupported(ext: String) {
         #expect(throws: ImportError.unsupportedFormat) {
             try importing(Data("Just some text.".utf8), extension: ext)

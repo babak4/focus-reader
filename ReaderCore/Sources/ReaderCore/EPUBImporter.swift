@@ -58,7 +58,9 @@ private func readBook(_ data: Data, fileName: String, id: String?, maxTextSize: 
     let text = try readText(files, package, linked: linkedFiles(contents))
     let marks = contents.map { mark($0, in: text) }
     let title = package.title ?? fileName
-    let (chapters, starts) = divide(text, at: marks.flatMap(chapterStarts), bookTitle: title)
+    let (chapters, starts) = divide(
+        text.paragraphs, fileStarts: text.fileStarts.values, at: marks.flatMap(chapterStarts),
+        bookTitle: title)
     var toc = tocEntries(marks, depth: 0, chapterStarts: starts)
     // Without a usable contents list, the chapters are all there is to list.
     if toc.isEmpty {
@@ -259,8 +261,6 @@ private func checkProtection(_ files: BookFiles, _ package: Package) throws {
 
 // MARK: The contents list
 
-private let maxContentsDepth = 64
-
 private struct ContentsEntry {
     let title: String
     let link: Link?
@@ -369,16 +369,7 @@ private func readText(_ files: BookFiles, _ package: Package, linked: Set<String
     return text
 }
 
-// MARK: Chapters
-
-/// A contents entry placed in the text.
-private struct Mark {
-    let title: String
-    /// The file it starts in, and the index of its first paragraph. Nil if it leads nowhere.
-    let file: String?
-    let start: Int?
-    let children: [Mark]
-}
+// MARK: The contents list in the text
 
 /// An entry that leads nowhere itself takes the place of its first child that leads somewhere.
 private func mark(_ entry: ContentsEntry, in text: BookText) -> Mark {
@@ -388,66 +379,4 @@ private func mark(_ entry: ContentsEntry, in text: BookText) -> Mark {
     }
     let first = children.first { $0.start != nil }
     return Mark(title: entry.title, file: first?.file, start: first?.start, children: children)
-}
-
-/// Whether an entry only groups chapters (a Part, or an entry wrapping the book): its children
-/// start in different files, or one of them is such a group itself.
-private func groupsChapters(_ mark: Mark) -> Bool {
-    Set(mark.children.compactMap(\.file)).count > 1 || mark.children.contains(where: groupsChapters)
-}
-
-/// Where the chapters under an entry start. An entry is one chapter, unless it groups
-/// chapters: then they are.
-private func chapterStarts(_ mark: Mark) -> [(start: Int, title: String)] {
-    let below = mark.children.flatMap(chapterStarts)
-    guard let start = mark.start else { return below }
-    if !groupsChapters(mark) { return [(start, mark.title)] }
-    // Text ahead of the first child, such as a Part's title page, stays under its name.
-    return below.allSatisfy { start < $0.start } ? [(start, mark.title)] + below : below
-}
-
-/// Cuts the text into chapters, and returns the index of each one's first paragraph.
-/// With no starts from the contents list, each file is a chapter.
-private func divide(_ text: BookText, at marked: [(start: Int, title: String)], bookTitle: String)
-    -> (chapters: [Chapter], starts: [Int])
-{
-    let end = text.paragraphs.count
-    var titles: [Int: String] = [:]
-    if marked.isEmpty {
-        for start in text.fileStarts.values where start < end {
-            titles[start] = ""
-        }
-    } else {
-        // Of several entries at one place, the first names the chapter.
-        for (start, title) in marked where titles[start] == nil {
-            titles[start] = title
-        }
-        if titles[0] == nil { titles[0] = bookTitle }
-    }
-    let starts = titles.keys.sorted()
-    let chapters = zip(starts, starts.dropFirst() + [end]).enumerated().map { index, bounds in
-        let paragraphs = Array(text.paragraphs[bounds.0..<bounds.1])
-        var title = titles[bounds.0] ?? ""
-        if title.isEmpty {
-            title = paragraphs.first { $0.kind == .heading }?.text ?? "Section \(index + 1)"
-        }
-        return Chapter(title: title, paragraphs: paragraphs)
-    }
-    return (chapters, starts)
-}
-
-/// The contents list as positions, in its own order.
-private func tocEntries(_ marks: [Mark], depth: Int, chapterStarts: [Int]) -> [TOCEntry] {
-    marks.flatMap { mark in
-        var entries: [TOCEntry] = []
-        if let start = mark.start, !mark.title.isEmpty,
-            let chapter = chapterStarts.lastIndex(where: { $0 <= start })
-        {
-            let position = Position(
-                chapter: chapter, paragraph: start - chapterStarts[chapter], word: 0)
-            entries.append(TOCEntry(title: mark.title, depth: depth, position: position))
-        }
-        return entries
-            + tocEntries(mark.children, depth: depth + 1, chapterStarts: chapterStarts)
-    }
 }
