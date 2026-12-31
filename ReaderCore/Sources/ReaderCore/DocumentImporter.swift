@@ -33,8 +33,9 @@ private func format(of url: URL) throws -> Format? {
 
 // MARK: Text
 
-/// Honours a byte order mark or a declared encoding, else tries UTF-8 and then Latin-1.
-func decodeText(_ data: Data) -> String {
+/// Honours a byte order mark, then `charset` (what a server says the text is in), then the
+/// document's own declaration, else tries UTF-8 and then Latin-1.
+func decodeText(_ data: Data, charset: String? = nil) -> String {
     let marks: [([UInt8], String.Encoding)] = [
         ([0xEF, 0xBB, 0xBF], .utf8),
         ([0xFF, 0xFE], .utf16LittleEndian),
@@ -42,6 +43,9 @@ func decodeText(_ data: Data) -> String {
     ]
     for (mark, encoding) in marks where data.starts(with: mark) {
         if let text = String(data: data.dropFirst(mark.count), encoding: encoding) { return text }
+    }
+    if let encoding = charset.flatMap(encoding(named:)), let text = String(data: data, encoding: encoding) {
+        return text
     }
     if let encoding = declaredEncoding(data), let text = String(data: data, encoding: encoding) {
         return text
@@ -61,6 +65,10 @@ func declaredEncoding(_ data: Data) -> String.Encoding? {
     let name = match.1.lowercased()
     // A declaration that reads as ASCII cannot be in a wider encoding, whatever it says.
     if name.hasPrefix("utf-16") || name.hasPrefix("utf-32") { return nil }
+    return encoding(named: name)
+}
+
+private func encoding(named name: String) -> String.Encoding? {
     let encoding = CFStringConvertIANACharSetNameToEncoding(name as CFString)
     if encoding == kCFStringEncodingInvalidId { return nil }
     return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding))

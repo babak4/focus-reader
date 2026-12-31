@@ -1,0 +1,209 @@
+import Foundation
+import Testing
+
+@testable import ReaderCore
+
+/// Long enough to be taken for an article, with the punctuation of one.
+private let sentence = "The quick brown fox jumps over the lazy dog, and then, tired, it sleeps. "
+private let long = String(repeating: sentence, count: 4).trimmingCharacters(in: .whitespaces)
+
+private func page(_ body: String, head: String = "<title>A Page</title>") -> String {
+    "<!DOCTYPE html><html><head>\(head)</head><body>\(body)</body></html>"
+}
+
+private func extract(_ html: String, at address: String = "https://example.com/posts/one.html") throws -> (
+    title: String, texts: [String], headings: [ArticleHeading]
+) {
+    let article = try extractArticle(html: html, url: URL(string: address)!)
+    return (article.title, article.paragraphs.map(\.text), article.headings)
+}
+
+struct ArticleExtractorTests {
+    @Test func anArticleIsReadWithoutWhatSurroundsIt() throws {
+        let html = page(
+            """
+            <header><p>Site banner</p></header>
+            <nav><a href="/">Home</a></nav>
+            <div class="breadcrumbs">Home &gt; Posts</div>
+            <article>
+              <header><p>By a writer</p></header>
+              <p>\(long)</p>
+              <div class="post-share">Share this</div>
+              <div id="relatedPosts">More to read</div>
+              <div role="complementary">An aside by role</div>
+              <p aria-hidden="true">Decoration</p>
+              <form><input value="x"><button>Send</button> Sign up</form>
+              <div class="shared-layout unrelated"><p>Still here.</p></div>
+              <footer>Filed under foxes</footer>
+            </article>
+            <aside>Sidebar text</aside>
+            <div id="comments"><article class="comment"><p>\(long) \(long)</p></article></div>
+            <footer>Copyright</footer>
+            """)
+        let texts = try extract(html).texts
+        #expect(texts == ["By a writer", long, "Still here."])
+    }
+
+    @Test(arguments: [
+        #"<meta property="og:title" content="From Open Graph"><title>No</title>"#,
+        #"<meta name="twitter:title" content="From Open Graph"><title>No</title>"#,
+    ])
+    func theTitleIsTakenFromTheMetaElementsFirst(head: String) throws {
+        let html = page("<article><h1>Heading</h1><p>\(long)</p></article>", head: head)
+        #expect(try extract(html).title == "From Open Graph")
+    }
+
+    @Test func theArticlesHeadingIsTheTitleAheadOfTheTitleElement() throws {
+        let html = page("<article><h1>The  Heading</h1><p>\(long)</p></article>")
+        let article = try extract(html)
+        #expect(article.title == "The Heading")
+        // Not said twice.
+        #expect(article.texts == [long])
+        #expect(article.headings.isEmpty)
+    }
+
+    @Test(arguments: [
+        ("Title | Site", "Title"), ("Foo - Bar - Site", "Foo - Bar"), ("Title — Site", "Title"),
+        ("A well-known e-mail", "A well-known e-mail"), ("| Site", "| Site"),
+    ])
+    func theSiteNameIsDroppedFromTheTitleElement(written: String, title: String) throws {
+        let html = page("<p>\(long)</p>", head: "<title>\(written)</title>")
+        #expect(try extract(html).title == title)
+    }
+
+    @Test func aPageWithoutATitleIsNamedByItsAddress() throws {
+        #expect(try extract(page("<p>\(long)</p>", head: "")).title == "example.com/one")
+        #expect(
+            try extract(page("<p>\(long)</p>", head: ""), at: "https://example.com/").title == "example.com")
+    }
+
+    @Test func withoutAnArticleElementTheBlockWithTheTextIsChosen() throws {
+        let links = (1...20).map { "<p><a href=\"/\($0)\">A linked headline, number \($0).</a></p>" }
+        let html = page(
+            """
+            <div class="menu-list">\(links.joined())</div>
+            <div class="content"><p>\(long)</p><p>\(sentence)</p></div>
+            <div><p>A short note at the end of the page.</p></div>
+            """)
+        #expect(try extract(html).texts == [long, sentence.trimmingCharacters(in: .whitespaces)])
+    }
+
+    @Test func textSplitAmongNeighbouringBlocksIsKeptTogether() throws {
+        let html = page(
+            """
+            <div><div><div><p>\(long)</p></div></div><div><div><p>\(long) End.</p></div></div></div>
+            <div><p>\(String(repeating: "<a href=a>link</a> ", count: 30))</p></div>
+            """)
+        #expect(try extract(html).texts == [long, long + " End."])
+    }
+
+    @Test func textSetStraightInTheBodyIsKept() throws {
+        let html = page("<p>\(long)</p><p>\(long)</p><div><p>A short note at the end of it all.</p></div>")
+        #expect(try extract(html).texts.count == 3)
+    }
+
+    @Test func ofSeveralArticlesTheOneWithTheMostTextIsRead() throws {
+        let shorter = "<article><p>\(sentence)\(sentence)\(sentence)</p></article>"
+        let html = page(shorter + "<article><p>\(long)</p></article>")
+        #expect(try extract(html).texts == [long])
+    }
+
+    @Test func aListOfTeasersIsReadWhole() throws {
+        let teaser = "<article><p>\(long)</p></article>"
+        let html = page("<main>\(String(repeating: teaser, count: 3))</main>")
+        #expect(try extract(html).texts == [long, long, long])
+    }
+
+    @Test(arguments: ["form", "div class=\"has-sidebar\"", "div aria-hidden=\"true\""])
+    func aWrapperAroundTheWholePageIsNotStripped(tag: String) throws {
+        let name = tag.prefix { $0 != " " }
+        let html = page("<\(tag)><div><p>\(long)</p></div></\(name)>")
+        #expect(try extract(html).texts == [long])
+    }
+
+    @Test func aHeadingOrCodeNamedLikeNoiseIsKept() throws {
+        let html = page(
+            """
+            <article><p>\(long)</p><h2 id="social-media">Social media</h2>
+            <pre><span class="token comment">// why</span></pre></article>
+            """)
+        #expect(try extract(html).texts == [long, "Social media", "// why"])
+    }
+
+    @Test(arguments: [
+        "", "<div id=\"root\"></div><script>start()</script>",
+        "<noscript>You need to enable JavaScript to run this app.</noscript><div id=\"root\"></div>",
+        "<article><h1>A Page</h1></article>",
+    ])
+    func aPageWithNothingToReadSaysSo(body: String) {
+        #expect(throws: ImportError.noReadableText) { try extract(page(body)) }
+    }
+
+    /// SwiftSoup's own limit, which also keeps the walk over the page from overflowing the stack.
+    @Test func aPageNestedDeeperThanABrowserAllowsIsRefused() {
+        let html = page(String(repeating: "<div>", count: 2000) + long)
+        let url = URL(string: "https://example.com/")!
+        let resource = FetchedResource(
+            data: Data(html.utf8), finalURL: url, mimeType: "text/html", textEncodingName: nil)
+        #expect(throws: ImportError.damaged) { try importFetchedResource(resource, sourceURL: url) }
+    }
+}
+
+struct ArticleContentsTests {
+    private func contents(_ body: String, head: String = "<title>Title</title>") throws -> (
+        chapters: [Chapter], toc: [TOCEntry]
+    ) {
+        let article = try extractArticle(
+            html: page("<article>\(body)</article>", head: head),
+            url: URL(string: "https://example.com/")!)
+        return articleContents(
+            title: article.title, paragraphs: article.paragraphs, headings: article.headings)
+    }
+
+    private func listed(_ toc: [TOCEntry]) -> [String] {
+        toc.map { "\($0.depth) \($0.title) \($0.position.chapter).\($0.position.paragraph)" }
+    }
+
+    @Test func topHeadingsStartChaptersAndThoseBelowAreNested() throws {
+        let book = try contents(
+            """
+            <p>\(long)</p><h2>One</h2><p>Text.</p><h3>Inner</h3><h4>Deeper</h4><p>Text.</p>
+            <h2>Two</h2><p>Text.</p>
+            """)
+        #expect(book.chapters.map(\.title) == ["Title", "One", "Two"])
+        #expect(book.chapters.map(\.paragraphs.count) == [1, 5, 2])
+        #expect(
+            listed(book.toc) == [
+                "0 Title 0.0", "0 One 1.0", "1 Inner 1.2", "2 Deeper 1.3", "0 Two 2.0",
+            ])
+    }
+
+    @Test func aLoneSectionHeadingLeavesOneChapter() throws {
+        let book = try contents("<p>\(long)</p><h2>Only</h2><p>Text.</p><h3>Under</h3><p>Text.</p>")
+        #expect(book.chapters.map(\.title) == ["Title"])
+        #expect(listed(book.toc) == ["0 Only 0.1", "1 Under 0.3"])
+    }
+
+    @Test func aHeadingThatOpensTheTextAboveTheRestIsNotASection() throws {
+        let book = try contents(
+            "<h1>Another name</h1><p>\(long)</p><h2>One</h2><h2>Two</h2><p>Text.</p>",
+            head: #"<meta property="og:title" content="Title">"#)
+        #expect(book.chapters.map(\.title) == ["Title", "One", "Two"])
+        #expect(listed(book.toc) == ["0 Another name 0.0", "1 One 1.0", "1 Two 2.0"])
+    }
+
+    @Test func aHeadingSetInSeveralParagraphsIsListedOnce() throws {
+        let book = try contents(
+            """
+            <p>\(long)</p><h2><div>1</div><div>First</div></h2><p>Text.</p>
+            <h2>2<br><br>Second</h2><p>Text.</p>
+            """)
+        #expect(listed(book.toc) == ["0 Title 0.0", "0 1 First 1.0", "0 2 Second 2.0"])
+    }
+
+    @Test func anArticleWithoutHeadingsListsItsTitle() throws {
+        let book = try contents("<p>\(long)</p>")
+        #expect(book.chapters.map(\.title) == ["Title"])
+        #expect(listed(book.toc) == ["0 Title 0.0"])
+    }
+}
