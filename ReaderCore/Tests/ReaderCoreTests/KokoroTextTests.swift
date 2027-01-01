@@ -80,6 +80,14 @@ private func halfTexts(_ text: String) -> [String] {
     ("cafe\u{301}-bar", "cafe\u{301} bar"),
     ("air-\u{AD}travel", "air travel"),
     ("pre- and post-war", "pre- and post war"),
+    // Function words in a run of capitals, which would be spelled out.
+    ("USE OF THIS TERM WAS as problematic", "USE of this TERM was as problematic"),
+    ("NASA AND THE FBI", "NASA and the FBI"),
+    ("STATE-OF-THE-ART and STATE‑OF‑THE‑ART", "STATE of the ART and STATE of the ART"),
+    ("END OF\nTHE  LINE", "END of\nthe  LINE"),
+    ("The US AND its allies", "The US and its allies"),
+    ("THIS IS A TEST. NOT I THE JURY", "this is A TEST. not I the JURY"),
+    ("ÉTÉ AND E\u{301}TE\u{301} OR", "ÉTÉ and E\u{301}TE\u{301} or"),
 ])
 func textIsRewrittenForKokoro(source: String, expected: String) {
     #expect(spoken(source) == expected)
@@ -96,6 +104,13 @@ func textIsRewrittenForKokoro(source: String, expected: String) {
     "$3.٠٥, ٣.٥, ٥%, ٢١st and $٥ million",
     // Hyphens beside digits or spaces, dashes, and a hyphen that ends or starts a word.
     "In 1990-1995, COVID-19 - a 10-year stop—the a–b pre- and -war",
+    // A listed word alone among other words, and capitals that are also acronyms.
+    "It WAS so, Of This, WHO IT US and ME AM",
+    // Listed words inside other words, or beside a digit or an apostrophe.
+    "OFFER THEME, BATHE ANDES, ÉAN THEÉ",
+    "NASA 2OF, THE3 FBI, NASA THE'S, NASA THE’S, DON'T FBI, O'AN FBI",
+    // Punctuation, a dash or a wide gap ends a run.
+    "NASA, AND. FBI—THE - CIA    OF",
 ])
 func textKokoroReadsWellIsLeftAlone(source: String) {
     #expect(spoken(source) == source)
@@ -154,6 +169,14 @@ func textKokoroReadsWellIsLeftAlone(source: String) {
     #expect(source(of: "air", in: sentence) == "air")
     #expect(source(of: "travel", in: sentence) == "travel")
     #expect(source(of: "now", in: sentence) == "now")
+}
+
+@Test func lowercasedWordsKeepTheirOwnPlaces() {
+    let sentence = "USE OF THIS TERM WAS as problematic"
+    #expect(source(of: "of", in: sentence) == "OF")
+    #expect(source(of: "this", in: sentence) == "THIS")
+    #expect(source(of: "TERM", in: sentence) == "TERM")
+    #expect(source(of: "was", in: sentence) == "WAS")
 }
 
 @Test func offsetsSurviveInvisibleCharacters() {

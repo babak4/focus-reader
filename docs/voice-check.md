@@ -115,6 +115,8 @@ checked.
 Kokoro skips or misreads some text: it was silent for "$3.50", "3.14", "%" and "&", and read "21st"
 as "first". The app rewrites these first. In the rewritten test sentences every token had phonemes.
 It also pauses at a hyphen inside a word, so the app writes a space there; not yet checked by ear.
+Its phonemizer can spell out function words in a run of capitals ("O-F"), so the app lowercases those;
+not yet checked by ear.
 
 ### Speed
 

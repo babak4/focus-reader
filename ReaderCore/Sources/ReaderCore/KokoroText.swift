@@ -146,6 +146,28 @@ private let shortMagnitudes = [
 
 private let currencies = ["$": "dollar", "£": "pound", "€": "euro"]
 
+/// Words that are lowercased in a run of capitals. US, IT, WHO, ME and AM are left out, as they are
+/// also acronyms.
+private let functionWords = """
+    an the and or but so if as than that this these those of in on at by to for from with up down \
+    through is are was were be been has have had will would shall should can could might not its he \
+    him his she her they them their we our you your my whose which what when where why how there some \
+    while though per
+    """
+
+/// A listed word in capitals, next to another word wholly in capitals, with perhaps "A" or "I" between.
+private let capitalFunctionWord: String = {
+    // What a word may not touch: it would be part of a longer one, or of a number or contraction.
+    let edge = #"[\p{L}\p{M}\p{N}'’]"#
+    let words = functionWords.uppercased().split(separator: " ").joined(separator: "|")
+    let word = "(?<!\(edge))(?:\(words))(?!\(edge))"
+    // ICU needs a lookbehind to be bounded, so every repeat here is.
+    let other = #"(?:\p{Lu}\p{M}{0,3}){2,40}"#
+    let space = "(?:\\s{1,3}|\(hyphens))"
+    let gap = "\(space)(?:[AI]\(space))?"
+    return "(?<=(?<!\(edge))\(other)\(gap))\(word)|\(word)(?=\(gap)\(other)(?!\(edge)))"
+}()
+
 /// The invisible breaks found in books, which garble the word around them: soft hyphen, zero width
 /// space, word joiner and byte order mark.
 private let invisible: Set<UInt16> = [0xAD, 0x200B, 0x2060, 0xFEFF]
@@ -319,6 +341,9 @@ private let rules: [Rule] = [
     },
     // What cannot be read at all.
     Rule(unreadable + "+") { _, _ in "" },
+    // Kokoro's phonemizer spells out an unstressed word in capitals, as in "O-F", when the run of
+    // capitals is taken for an organisation's name.
+    Rule(capitalFunctionWord) { match, text in text.substring(with: match.range).lowercased() },
     // Kokoro pauses at a hyphen inside a word as at a dash. Those beside digits are left, as they may be
     // ranges. Last, so that the rules for money have their own hyphens.
     Rule(#"(?<=[\p{L}\p{M}])"# + hyphens + #"(?=\p{L})"#) { _, _ in " " },
