@@ -46,7 +46,9 @@ struct SettingsPanel: View {
                 }
             case .reading:
                 row("Lines above") { lines("Lines above", $storage.settings.linesAbove) }
+                    .padding(.vertical, 2)
                 row("Lines below") { lines("Lines below", $storage.settings.linesBelow) }
+                    .padding(.vertical, 2)
                 row("Wait after each paragraph") {
                     checkbox("Wait after each paragraph", $storage.settings.waitAfterParagraph)
                 }
@@ -69,12 +71,7 @@ struct SettingsPanel: View {
     }
 
     private func lines(_ name: String, _ count: Binding<Int>) -> some View {
-        let counts = ReaderCore.Settings.lineCounts
-        return StepSlider(
-            name: name,
-            value: Binding(
-                get: { Double(count.wrappedValue) }, set: { count.wrappedValue = Int($0) }),
-            range: Double(counts.lowerBound)...Double(counts.upperBound), step: 1)
+        NumberBox(name: name, value: count, range: ReaderCore.Settings.lineCounts, style: style)
     }
 
     private func checkbox(_ name: String, _ isOn: Binding<Bool>) -> some View {

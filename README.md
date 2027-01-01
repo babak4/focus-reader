@@ -155,7 +155,8 @@ it stays off (the voice menu says **None**) until you pick a voice.
 Back goes to the start of the sentence or paragraph; pressed again, to the one before. While
 playing, the first three words still count as the start.
 After clicking a slider in a panel, the arrow keys move that slider until the panel is closed.
-The speed slider never takes them.
+The speed slider never takes them. The lines above and below are set with the arrows over and under
+their boxes, or typed in a box; Return hands the keys back to reading.
 
 Settings and places are kept in `~/Library/Application Support/FocusReader`, and the copies of web
 pages in its `cache` folder. Removing a page from the list deletes its copy. Your own files are
