@@ -24,13 +24,13 @@ private func halfTexts(_ text: String) -> [String] {
     ("It cost $3.50 then.", "It cost 3 dollars 50 then."),
     ("£1.25 and €2.00", "1 pound 25 and 2 euros"),
     ("$3.05 or £0.09", "3 dollars 5 or 0 pounds 9"),
-    ("a $5 million-dollar deal", "a 5 million-dollar deal"),
-    ("a $3.5 million-dollar deal", "a 3 point 5 million-dollar deal"),
-    ("a €5 million-Euro deal", "a 5 million-Euro deal"),
-    ("$5 million-plus", "5 million dollars-plus"),
-    ("a $2 billion-a-year firm", "a 2 billion dollars-a-year firm"),
-    ("£5 million‐backed", "5 million pounds‐backed"),
-    ("a $5 million-pound deal", "a 5 million dollars-pound deal"),
+    ("a $5 million-dollar deal", "a 5 million dollar deal"),
+    ("a $3.5 million-dollar deal", "a 3 point 5 million dollar deal"),
+    ("a €5 million-Euro deal", "a 5 million Euro deal"),
+    ("$5 million-plus", "5 million dollars plus"),
+    ("a $2 billion-a-year firm", "a 2 billion dollars a year firm"),
+    ("£5 million‐backed", "5 million pounds backed"),
+    ("a $5 million-pound deal", "a 5 million dollars pound deal"),
     ("It was $3.5m.", "It was 3 point 5 million dollars."),
     ("$3.5-million", "3 point 5 million dollars"),
     (
@@ -43,8 +43,8 @@ private func halfTexts(_ text: String) -> [String] {
     ("$5-million, €5‑million", "5 million dollars, 5 million euros"),
     ("a $5 million dollar deal", "a 5 million dollar deal"),
     ("$5 million dollars and $5m dollars", "5 million dollars and 5 million dollars"),
-    ("€5 million-Europe-wide", "5 million euros-Europe-wide"),
-    ("$5 hundred-thousand", "5 hundred-thousand dollars"),
+    ("€5 million-Europe-wide", "5 million euros Europe wide"),
+    ("$5 hundred-thousand", "5 hundred thousand dollars"),
     ("$3.50 dollars and $5 dollars", "3 point 5 0 dollars and 5 dollars"),
     ("the gar\u{AD}den, a\u{200B}b\u{2060}c\u{FEFF}d", "the garden, abcd"),
     ("[a]😀(b) [c]\u{AD}(d)", "[a] (b) [c] (d)"),
@@ -52,16 +52,16 @@ private func halfTexts(_ text: String) -> [String] {
     ("wait...3.5 miles, ratio:3.5", "wait...3 point 5 miles, ratio:3 point 5"),
     ("At 7.30 pm, 11.45am or 9.15 a.m.", "At 7 30 pm, 11 45am or 9 15 a.m."),
     ("7.05 P.M. and 7.00 pm", "7 oh 5 P.M. and 7 pm"),
-    ("a £5 hundred thousand-pound house", "a 5 hundred thousand-pound house"),
+    ("a £5 hundred thousand-pound house", "a 5 hundred thousand pound house"),
     ("$5 mil\u{AD}lion", "5 million dollars"),
     ("$3.5\u{AD}m", "3 point 5 million dollars"),
     ("$3.5 mil\u{200B}lion and 2\u{2060}1st", "3 point 5 million dollars and twenty 1st"),
     ("$5.5million, $5million", "5 point 5 million dollars, 5 million dollars"),
-    ("a $5million-dollar deal", "a 5 million-dollar deal"),
+    ("a $5million-dollar deal", "a 5 million dollar deal"),
     ("$5-10 million", "5 to 10 million dollars"),
     ("$5–$10 million and $5–10 million", "5 to 10 million dollars and 5 to 10 million dollars"),
     ("£3.5‑4.5 billion", "3 point 5 to 4 point 5 billion pounds"),
-    ("a $5-10 million-dollar deal", "a 5 to 10 million-dollar deal"),
+    ("a $5-10 million-dollar deal", "a 5 to 10 million dollar deal"),
     ("$3.5 million", "3 point 5 million dollars"),
     ("$3.50 million", "3 point 5 0 million dollars"),
     ("£1 Billion, €20 thousand.", "1 Billion pounds, 20 thousand euros."),
@@ -74,6 +74,12 @@ private func halfTexts(_ text: String) -> [String] {
     ("see [sic](1)", "see [sic] (1)"),
     ("Hi 👋 there 中文, Привет مرحبا.", "Hi  there ,  ."),
     ("a 👨‍👩‍👧 ❤️ 🇬🇧 b", "a    b"),
+    ("air-travel", "air travel"),
+    ("state-of-the-art", "state of the art"),
+    ("state‐of‐the‐art and state‑of‑the‑art", "state of the art and state of the art"),
+    ("cafe\u{301}-bar", "cafe\u{301} bar"),
+    ("air-\u{AD}travel", "air travel"),
+    ("pre- and post-war", "pre- and post war"),
 ])
 func textIsRewrittenForKokoro(source: String, expected: String) {
     #expect(spoken(source) == expected)
@@ -88,6 +94,8 @@ func textIsRewrittenForKokoro(source: String, expected: String) {
     // Full-width and Arabic-Indic digits.
     "$3.０５, ３.５, ５%, ２１st and $５ million",
     "$3.٠٥, ٣.٥, ٥%, ٢١st and $٥ million",
+    // Hyphens beside digits or spaces, dashes, and a hyphen that ends or starts a word.
+    "In 1990-1995, COVID-19 - a 10-year stop—the a–b pre- and -war",
 ])
 func textKokoroReadsWellIsLeftAlone(source: String) {
     #expect(spoken(source) == source)
@@ -139,6 +147,13 @@ func textKokoroReadsWellIsLeftAlone(source: String) {
     #expect(source(of: "to", in: sentence) == "-")
     #expect(source(of: "10", in: sentence) == "10")
     #expect(source(of: "dollars", in: sentence) == "million")
+}
+
+@Test func wordsJoinedByAHyphenKeepTheirOwnPlaces() {
+    let sentence = "He likes air-travel now"
+    #expect(source(of: "air", in: sentence) == "air")
+    #expect(source(of: "travel", in: sentence) == "travel")
+    #expect(source(of: "now", in: sentence) == "now")
 }
 
 @Test func offsetsSurviveInvisibleCharacters() {

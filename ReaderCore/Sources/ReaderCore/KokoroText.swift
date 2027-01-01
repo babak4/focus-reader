@@ -319,6 +319,9 @@ private let rules: [Rule] = [
     },
     // What cannot be read at all.
     Rule(unreadable + "+") { _, _ in "" },
+    // Kokoro pauses at a hyphen inside a word as at a dash. Those beside digits are left, as they may be
+    // ranges. Last, so that the rules for money have their own hyphens.
+    Rule(#"(?<=[\p{L}\p{M}])"# + hyphens + #"(?=\p{L})"#) { _, _ in " " },
 ]
 
 /// Cuts a text too long to speak in one go into two parts that together cover it, as near the middle

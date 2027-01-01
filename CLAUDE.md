@@ -114,7 +114,8 @@ Application Support. Not to be simplified away:
 - Quitting waits for synthesis under way, or the process crashes. It cannot be cancelled part way.
 - The next sentence is prefetched, or there is a gap of up to a second or more. Prefetching stops at the
   paragraph's end.
-- `KokoroText` rewrites what Kokoro drops or misreads (decimals, `%`, `&`, "21st") and maps it back.
+- `KokoroText` rewrites what Kokoro drops or misreads (decimals, `%`, `&`, "21st", in-word
+  hyphens) and maps it back.
 
 **Asking Claude.** A `Discussion` is what was asked about one paragraph, over the `AskEngine` protocol.
 `ClaudeEngine` (in ReaderCore, so that it is tested, against a stand-in shell script) runs one `claude -p`
